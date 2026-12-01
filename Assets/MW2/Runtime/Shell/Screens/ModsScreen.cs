@@ -42,25 +42,60 @@ namespace MW2.Shell
             s.Menu.Enable(ShellMenu.SaveLoad, true);
         }
 
+        // ---- actions, shared by this screen and the COMMAND layout (ShellModernUI.DrawMods) ----
+
+        internal static ModCatalog Catalog => _edit;
+        internal static string Message => _message;
+        internal static Mw2Shell Host => _host;
+
+        internal static void OpenFolder() => _message = Mw2Mods.OpenFolder();
+
+        /// <summary>Keeps the switches and order made here, reads the folder again.</summary>
+        internal static void Reload()
+        {
+            _edit = ModCatalog.Load(_edit.Folder, _edit.SaveSettings());
+            _message = null;
+        }
+
+        internal static void LanguageTemplate()
+        {
+            _message = WriteLanguageTemplate(_host, _edit);
+            _edit = ModCatalog.Load(_edit.Folder, _edit.SaveSettings());
+        }
+
+        /// <summary>The range tests the choice shown here, so it is kept first.</summary>
+        internal static void TestRange()
+        {
+            var host = _host;
+            Close(true);
+            Mw2EffectsRange.Open(host);
+        }
+
         // ---- look: as ControlsScreen ----
 
-        static readonly Color White = new Color32(236, 236, 236, 255), Red = new Color32(230, 32, 32, 255),
-            Grey = new Color32(140, 140, 140, 255), TitleShadow = new Color32(90, 0, 0, 255);
+        static Color White => ShellModernUI.Enabled ? new Color32(233, 237, 240, 255) : new Color32(236, 236, 236, 255);
+        static Color Red => ShellModernUI.Enabled ? new Color32(244, 180, 78, 255) : new Color32(230, 32, 32, 255);
+        static Color Grey => ShellModernUI.Enabled ? new Color32(143, 158, 172, 255) : new Color32(140, 140, 140, 255);
+        static Color TitleShadow => ShellModernUI.Enabled ? Color.clear : new Color32(90, 0, 0, 255);
         static GUIStyle _title, _titleShadow, _grey, _greyWrap, _white, _redWrap, _option, _optionGrey;
         static int _fontSize;
+        static bool _modern;
         static Texture2D _black;
 
         static void Styles(float pictureHeight)
         {
             int size = Mathf.Clamp(Mathf.RoundToInt(pictureHeight / 42f), 12, 30);
-            if (_title != null && size == _fontSize) return;
+            if (_title != null && size == _fontSize && _modern == ShellModernUI.Enabled) return;
+            _modern = ShellModernUI.Enabled;
             _fontSize = size;
             if (_black == null)
             {
                 _black = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
-                _black.SetPixel(0, 0, Color.black);
+                _black.SetPixel(0, 0, ShellModernUI.Enabled ? new Color32(12, 17, 23, 255) : Color.black);
                 _black.Apply();
             }
+            _black.SetPixel(0, 0, ShellModernUI.Enabled ? new Color32(12, 17, 23, 255) : Color.black);
+            _black.Apply();
             GUIStyle Text(Color c, int fontSize, FontStyle style = FontStyle.Normal) => new GUIStyle(GUI.skin.label)
             {
                 fontSize = fontSize, fontStyle = style, normal = { textColor = c, background = null },
@@ -148,9 +183,11 @@ namespace MW2.Shell
             if (_host == null || !ReferenceEquals(host, _host)) return;
             var e = Event.current;
             if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { e.Use(); Close(false); return; }
+            // The COMMAND interface draws this screen in its own layout (ShellModernUI.DrawMods).
+            if (ShellModernUI.Enabled && !host.FlicRunning && !host.LowRes) return;
             var picture = host.ScreenRect();
             Styles(picture.height);
-            if (e.type == EventType.Repaint) GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _black);
+            if (e.type == EventType.Repaint) GUI.DrawTexture(ShellModernUI.Enabled ? picture : new Rect(0, 0, Screen.width, Screen.height), _black);
             var area = new Rect(picture.x + picture.width * 0.03f, picture.y + picture.height * 0.02f,
                                 picture.width * 0.94f, picture.height * 0.96f);
             GUILayout.BeginArea(area);
@@ -221,29 +258,15 @@ namespace MW2.Shell
             bool accept = false, abort = false, range = false;
             GUILayout.BeginHorizontal();
             if (Option("ACCEPT")) accept = true;
-            if (Option("OPEN MODS FOLDER")) _message = Mw2Mods.OpenFolder();
-            if (Option("RELOAD"))
-            {
-                // Keep the switches and order made here, read the folder again.
-                _edit = ModCatalog.Load(_edit.Folder, _edit.SaveSettings());
-                _message = null;
-            }
-            if (Option("LANGUAGE TEMPLATE"))
-            {
-                _message = WriteLanguageTemplate(host, _edit);
-                _edit = ModCatalog.Load(_edit.Folder, _edit.SaveSettings());
-            }
+            if (Option("OPEN MODS FOLDER")) OpenFolder();
+            if (Option("RELOAD")) Reload();
+            if (Option("LANGUAGE TEMPLATE")) LanguageTemplate();
             if (Option("TEST RANGE")) range = true;
             if (Option("ABORT")) abort = true;
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
-            if (range)
-            {
-                // The range tests the choice shown here, so it is kept first.
-                Close(true);
-                Mw2EffectsRange.Open(host);
-            }
+            if (range) TestRange();
             else if (accept || abort) Close(accept);
         }
     }

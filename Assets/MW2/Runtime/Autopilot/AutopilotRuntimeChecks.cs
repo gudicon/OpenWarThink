@@ -46,6 +46,36 @@ namespace MW2.Autopilot
                     yield return capture.Current;
                 }
             }
+            // The cockpit HUD with an enemy targeted (the target window / hologram and the own-mech view), then quit.
+            if (error == null && Environment.GetCommandLineArgs().Contains("--hud-target-capture"))
+            {
+                Directory.CreateDirectory(Plan.output);
+                yield return new WaitForSecondsRealtime(12);   // past the startup sequence
+                var own = director.Player.GetComponent<Mw2MechCombat>();
+                // The test pilot cycles targets on its own; the picture needs the one chosen here.
+                if (director.Player.TryGetComponent<MechAutopilot>(out var testPilot)) testPilot.enabled = false;
+                var enemy = Mw2MechCombat.All.Where(u => u.Side == 1 && !u.Destroyed && (u.GamepieceFlags & 0x816) == 0 && (u.GamepieceFlags & 0x1400) != 0)
+                    .OrderBy(u => (u.transform.position - own.transform.position).sqrMagnitude).FirstOrDefault();
+                string held = "";
+                for (int shot = 0; shot < 1; shot++)
+                {
+                    // The test pilot may drop the target: hold it for the frames before the picture.
+                    for (float until = Time.realtimeSinceStartup + 1; Time.realtimeSinceStartup < until;)
+                    {
+                        if (enemy != null) own.Target = enemy;
+                        yield return null;
+                    }
+                    yield return new WaitForEndOfFrame();
+                    held += own.Target == enemy ? " held" : " lost";
+                    ScreenCapture.CaptureScreenshot(Path.Combine(Plan.output, $"hud-target-{shot}.png"));
+                    yield return null;
+                }
+                bool mwo(Mw2MechCombat u) => u != null && u.TryGetComponent<Mw2MwoMech>(out var m) && m.Shown;
+                File.WriteAllText(Path.Combine(Plan.output, "hud-target.txt"),
+                    $"target {(enemy != null ? enemy.MekName : "none")} mwo shown {mwo(enemy)}; own {own.MekName} mwo {own.TryGetComponent<Mw2MwoMech>(out _)}; flags {(enemy != null ? enemy.GamepieceFlags.ToString("x") : "-")}; enemies {string.Join(",", Mw2MechCombat.All.Where(u => u.Side == 1).Select(u => u.MekName + ":" + u.GamepieceFlags.ToString("x")))}; target{held}\n");
+                Application.Quit(0);
+                yield break;
+            }
             try
             {
                 if (error != null) throw error;

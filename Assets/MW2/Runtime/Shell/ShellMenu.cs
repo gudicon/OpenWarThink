@@ -21,6 +21,31 @@ namespace MW2.Shell
             DutyRoster = 0x9ca8, LaunchMission = 0x9ca9, Retire = 0x9caa, VideoOptions = 0x9cab;
         /// <summary>Port addition: Options -> Mods (ModsScreen). The id is outside the range of MW2SHELL.DLL's menu.</summary>
         public const int Mods = 0xa000;
+        /// <summary>Port addition: Mercenary -> Play Scenario, the exported user scenarios (ScenarioListScreen).</summary>
+        public const int PlayScenario = 0xa001;
+        /// <summary>Port addition: the commands of the mods' tools (Mw2ModTools), FirstTool + n.</summary>
+        public const int FirstTool = 0xa100, LastTool = 0xa1ff;
+
+        /// <summary>A command the port added to the menu (Mods, Play Scenario, a mod's tool).</summary>
+        public static bool PortCommand(int id) => id >= Mods && id <= LastTool;
+
+        /// <summary>Port addition: takes the items of the mods' tools out of the menu (before they are put in again).</summary>
+        public void RemoveTools()
+        {
+            foreach (var p in Popups) p.Items.RemoveAll(i => i.Id >= FirstTool && i.Id <= LastTool);
+        }
+
+        /// <summary>Port addition: puts an item at the end of the popup titled <paramref name="popupTitle"/> ('&' ignored),
+        /// before its last separator and item (Flee to Windows in Mercenary); the first popup when no title matches.</summary>
+        public void AddToPopup(string popupTitle, int id, string text)
+        {
+            if (Find(id) != null || Popups.Count == 0) return;
+            string Plain(string t) => (t ?? "").Replace("&", "").Trim();
+            var popup = Popups.Find(p => string.Equals(Plain(p.Text), Plain(popupTitle), System.StringComparison.OrdinalIgnoreCase)) ?? Popups[0];
+            int at = popup.Items.FindLastIndex(i => i.Separator);
+            if (at < 0) at = popup.Items.Count;
+            popup.Items.Insert(at, new Item { Id = id, Text = text });
+        }
 
         /// <summary>Port addition: puts an item after <paramref name="afterId"/> in the same popup (no-op when it is there).</summary>
         public void InsertAfter(int afterId, int id, string text)
@@ -141,7 +166,7 @@ namespace MW2.Shell
             EnablePopup(1, true);
             foreach (int id in new[] { NewMercenary, MercLords, SaveLoad, CombatVariables, CockpitControls, MoviePlayback, FirstCircuit })
                 Enable(id, true);
-            Enable(Mods, true);     // port addition, follows Cockpit Controls
+            EnablePort(true);       // port additions, follow Cockpit Controls
         }
 
         /// <summary>FUN_10043a00 0x10043a00.</summary>
@@ -151,7 +176,14 @@ namespace MW2.Shell
             EnablePopup(1, false);
             foreach (int id in new[] { NewMercenary, MercLords, SaveLoad, CombatVariables, CockpitControls, MoviePlayback, FirstCircuit })
                 Enable(id, false);
-            Enable(Mods, false);    // port addition, follows Cockpit Controls
+            EnablePort(false);      // port additions, follow Cockpit Controls
+        }
+
+        void EnablePort(bool on)
+        {
+            foreach (var p in Popups)
+                foreach (var i in p.Items)
+                    if (PortCommand(i.Id)) i.Grayed = !on;
         }
 
         /// <summary>FUN_100423aa 0x100423aa: the Facility popup only for a registered career outside the title, the

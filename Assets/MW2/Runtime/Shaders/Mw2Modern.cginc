@@ -9,7 +9,12 @@
 #define MW2_MODERN_INCLUDED
 #include "Mw2Surface.cginc"
 
+float4 _Mw2RemasterLighting; // ambient lift, shadow softness, linear-material evaluation
+float _Mw2RemodelHide, _Mw2RemodelEnabled;
 float _Mw2Modern;              // 1 while a graphics mod turns the lighting on
+// _Mw2RemodelHide 1: a part the remaster's model replaces (with the modern lighting only); 2: a part a mech imported
+// from MechWarrior Online replaces (Mw2MwoMechs), under any lighting. Infrared shows the original model either way.
+bool Mw2SourceHidden() { return _Mw2Infrared<.5 && (_Mw2RemodelHide>1.5 || _Mw2RemodelHide>.5 && _Mw2RemodelEnabled>.5 && _Mw2Modern>.5); }
 float4 _Mw2ModernParams;       // x = sun factor, y = sky factor, z = ground bounce, w = reflections
 float4 _Mw2ModernFade;         // x = fade level of the live palette (0 black .. 1 the period's palette)
 float4 _Mw2ModernLights;       // x = intensity, y = range factor of the point lights (shots, explosions), z = fill (slot B)
@@ -46,10 +51,20 @@ float Mw2SunShadow(float3 worldPos, float3 n)
         float edge = min(edge2.x, edge2.y);
         if (edge > 0)
         {
-            float d = -(dot(_Mw2SunShadowView.xyz, p) + _Mw2SunShadowView.w) * _Mw2SunShadowParams.x - _Mw2SunShadowParams.y;
+            float slope = 1 - saturate(dot(n, -normalize(_Mw2LightAVector.xyz)));
+            float d = -(dot(_Mw2SunShadowView.xyz, p) + _Mw2SunShadowView.w) * _Mw2SunShadowParams.x - _Mw2SunShadowParams.y * (0.4 + slope * 0.6);
             float lit = 0;
+            // Contact-hardening filter: close contacts stay tight, tall silhouettes cast softer edges.
+            float gap = 0, blockers = 0;
+            [unroll] for (int b = 0; b < 4; b++)
+            {
+                float depth = tex2Dlod(_Mw2SunShadowMap,float4(uv+Mw2Poisson[b]*_Mw2SunShadowTexel.x*2,0,0)).r;
+                if (depth < d) { gap += (d-depth)/max(_Mw2SunShadowParams.x,1e-6); blockers += 1; }
+            }
+            float radius = max(_Mw2RemasterLighting.y,.5);
+            if (blockers>0) radius *= 1+min(4,sqrt(gap/blockers)*.35);
             [unroll] for (int k = 0; k < 12; k++)
-                lit += d <= tex2Dlod(_Mw2SunShadowMap, float4(uv + Mw2Poisson[k] * _Mw2SunShadowTexel.x * 1.6, 0, 0)).r ? 1 : 0;
+                lit += d <= tex2Dlod(_Mw2SunShadowMap, float4(uv + Mw2Poisson[k] * _Mw2SunShadowTexel.x * radius, 0, 0)).r ? 1 : 0;
             result = lerp(1, lit / 12, _Mw2SunShadowParams.z * edge);
         }
     }
@@ -102,11 +117,26 @@ float3 Mw2ModernToLight(float4 color, float4 vec, float3 worldPos)
 {
     return color.w > 1.5 ? normalize(vec.xyz - worldPos) : normalize(-vec.xyz + 1e-6);
 }
+
+// The light of the sky over a surface (the hemisphere of Mw2ModernLight): the mission's ambient slot, lifted by the
+// fog colour in proportion to the sun's energy (mission-relative, never a constant floor); below = the ground bounce.
+float3 Mw2ModernSkyLight(out float3 below)
+{
+    float3 sky = _Mw2Ambient.rgb * _Mw2ModernParams.y;
+    float sunEnergy = dot(_Mw2LightAColor.rgb + _Mw2LightBColor.rgb * _Mw2ModernLights.z, float3(.2126,.7152,.0722));
+    sky += min(_Mw2FogColor.rgb, .6) * sunEnergy * _Mw2RemasterLighting.x;
+    below = sky * _Mw2ModernParams.z;
+    return sky;
+}
 
 float3 Mw2ModernLight(float3 albedo, float3 n, float3 worldPos, float4 surface, float shadow)
 {
     float metallic = saturate(surface.x), rough = clamp(surface.y, 0.05, 1);
     albedo *= surface.z;
+    float materialAo = surface.w >= 0 && surface.w <= 1 ? surface.w : 1;
+    bool linearMaterial = _Mw2RemasterLighting.z > .5;
+    float paletteFade = max(_Mw2ModernFade.x, 1e-5);
+    if (linearMaterial) albedo = GammaToLinearSpace(max(albedo / paletteFade, 0)) * paletteFade;
     float fade = saturate(_Mw2ModernFade.x);
     float3 V = normalize(_WorldSpaceCameraPos - worldPos);
     float3 f0 = lerp(0.04, albedo, metallic);
@@ -133,19 +163,20 @@ float3 Mw2ModernLight(float3 albedo, float3 n, float3 worldPos, float4 surface, 
                              n, V, diffuse, f0, rough, fade);
     }
 
-    float3 sky = _Mw2Ambient.rgb * _Mw2ModernParams.y;
-    float3 below = sky * _Mw2ModernParams.z;
-    c += diffuse * lerp(below, sky, n.y * 0.5 + 0.5);
+    float3 below;
+    float3 sky = Mw2ModernSkyLight(below);
+    c += diffuse * lerp(below, sky, n.y * 0.5 + 0.5) * materialAo;
 
     // The sky seen in the surface: the fog colour at the horizon, the ambient light below it.
     float nv = saturate(dot(n, V));
     float3 r = reflect(-V, n);
     // With the probe the world itself (already through the live palette, so no fade factor); without it a sky gradient.
-    float3 env = _Mw2EnvParams.x > 0.5 ? texCUBElod(_Mw2EnvCube, float4(r, rough * _Mw2EnvParams.y)).rgb
+    float3 env = _Mw2EnvParams.x > 0.5 && _Mw2EnvPass < .5 ? texCUBElod(_Mw2EnvCube, float4(r, rough * (1.7 - .7 * rough) * _Mw2EnvParams.y)).rgb
                                        : lerp(below, _Mw2FogColor.rgb, smoothstep(-0.2, 0.4, r.y)) * fade;
+    if (linearMaterial) env = GammaToLinearSpace(max(env, 0));
     float3 fr = f0 + (max(1 - rough, f0) - f0) * pow(1 - nv, 5);
-    c += env * fr * (1 - rough * 0.75) * _Mw2ModernParams.w;
-    return c;
+    c += env * fr * (1 - rough * 0.75) * _Mw2ModernParams.w * materialAo;
+    return linearMaterial ? LinearToGammaSpace(max(c, 0)) : c;
 }
 
 // The light of a face: Mw2ModernLight, and for the cockpit shell also its share of the original's flat full shade.

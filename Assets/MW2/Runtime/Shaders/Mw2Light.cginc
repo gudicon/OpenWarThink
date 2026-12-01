@@ -26,7 +26,12 @@ float4 _Mw2LightParams;    // x = ambient level, y = global intensity (0..128), 
 float4 _Mw2PointPos[16];    // Unity space metres, w = cube radius in metres
 float4 _Mw2PointColor[16];
 float _Mw2PointCount;
-float _Mw2Infrared;        // 1 in the infrared palette group (modes 12..15): the light colours are summed to one intensity, orange (I, I / 1.5, 0)
+#ifndef MW2_INFRARED_DECLARED
+#define MW2_INFRARED_DECLARED
+float _Mw2Infrared;        // 1 in the infrared palette group: original orange lighting
+#endif
+
+#include "Mw2CloudShadows.cginc"
 
 bool Mw2InPointCube(float4 l, float3 worldPos)
 {
@@ -53,9 +58,9 @@ float3 Mw2SlotLight(float4 color, float4 vec, float3 n, float3 worldPos)
     return d > 0 ? color.rgb * d : 0;
 }
 
-float3 Mw2TextureLight(float3 n, float3 worldPos)
+float3 Mw2TextureLight(float3 n, float3 worldPos, float cloudShadow)
 {
-    float3 c = _Mw2Ambient.rgb + Mw2SlotLight(_Mw2LightAColor, _Mw2LightAVector, n, worldPos)
+    float3 c = _Mw2Ambient.rgb + Mw2SlotLight(_Mw2LightAColor, _Mw2LightAVector, n, worldPos) * cloudShadow
                                + Mw2SlotLight(_Mw2LightBColor, _Mw2LightBVector, n, worldPos);
     // Light_VertexColors 0x1002ec0a with DAT_100b1944 in 12..15: each slot's red + green + blue times its cosine, summed,
     // clamped; green = that / 1.5 (_DAT_10087dfc), blue 0; no point lights.
@@ -78,10 +83,10 @@ float3 Mw2TextureLight(float3 n, float3 worldPos)
 
 // Ground (FUN_1005503e, Ground_Draw 0x1005521b): one colour for the whole ground, the sum of the three slots: a direction
 // light (type 1) contributes colour * |direction y|, the others their full colour; each channel clamped to 1.
-float3 Mw2GroundLight()
+float3 Mw2GroundLight(float3 worldPos, float cloudShadow)
 {
     float3 c = _Mw2Ambient.rgb;
-    c += _Mw2LightAColor.w > 1.5 ? _Mw2LightAColor.rgb : _Mw2LightAColor.rgb * abs(_Mw2LightAVector.y);
+    c += (_Mw2LightAColor.w > 1.5 ? _Mw2LightAColor.rgb : _Mw2LightAColor.rgb * abs(_Mw2LightAVector.y)) * cloudShadow;
     c += _Mw2LightBColor.w > 1.5 ? _Mw2LightBColor.rgb : _Mw2LightBColor.rgb * abs(_Mw2LightBVector.y);
     if (_Mw2Infrared > 0.5)
     {
@@ -100,7 +105,7 @@ float Mw2PaletteShade(float3 n, float3 worldPos, float reflectivityByte)
         if (_Mw2Sun.w > 0.5) s = trunc(clamp(dot(n, _Mw2Sun.xyz), -127, 127));
         else s = Mw2PositionDot(n, _Mw2Sun.xyz - worldPos * 100);
         float sun = trunc(s * _Mw2LightParams.y / 128);
-        if (sun > 0) level += sun;
+        if (sun > 0) level += sun * Mw2CloudShadow(worldPos);
     }
     if (level < 128)
         for (int k = 0; k < 16; k++)

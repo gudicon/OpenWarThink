@@ -7,6 +7,12 @@ namespace MW2
     {
         public int Flags;
         void OnEnable() => Apply();
+        // Property blocks are not serialized into imported scenes. Recreate map ownership
+        // after the complete hierarchy has received its world transforms.
+        void Start()
+        {
+            if (TryGetComponent<Renderer>(out var renderer)) Mw2MapPbr.ConfigureScenery(renderer);
+        }
         public void Apply()
         {
             if (!TryGetComponent<Renderer>(out var r)) return;

@@ -78,6 +78,12 @@ namespace MW2
                 if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
                 if (sky && m.HasProperty("_Unlit")) m.SetFloat("_Unlit", 1f);
                 if (!sky && m.HasProperty("_Ground")) m.SetFloat("_Ground", 1f);
+                if (sky && m.HasProperty("_Mw2SolarLayer"))
+                {
+                    string sourceName = sources[i].name.ToUpperInvariant();
+                    m.SetFloat("_Mw2SolarLayer", sourceName.Contains("SUN") ? 1 : 0);
+                    m.SetFloat("_Mw2MountainLayer", sourceName.Contains("MNT") ? 1 : 0);
+                }
                 m.renderQueue = queue(i);
                 copies[i] = m;
                 bool hasMainTex = m.HasProperty(MainTexId) && sources[i].HasProperty(MainTexId);
@@ -108,6 +114,14 @@ namespace MW2
             // Preserve the imported orientation. Flipping MNT materials here inverts the mountain silhouette.
             copy.SetTextureScale(MainTexId, source.GetTextureScale(MainTexId));
             copy.SetTextureOffset(MainTexId, source.GetTextureOffset(MainTexId));
+        }
+
+        /// <summary>Only the backdrop copies are marked. The same source texture on mech glass is untouched.</summary>
+        internal void MarkCloudLayer(Material source)
+        {
+            foreach (var item in _copies)
+                if (item.copy != null && item.copy.HasProperty("_Mw2CloudLayer"))
+                    item.copy.SetFloat("_Mw2CloudLayer", source != null && item.source == source ? 1 : 0);
         }
 
         /// <summary>

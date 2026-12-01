@@ -200,6 +200,9 @@ namespace MW2.Formats
         public string Name;
         public string Contents;     // +0x2E, shown when inspected with I (0x10065990)
         public int Affiliation = -1;
+        /// <summary>Port extension (user scenarios): the file name objectives bind this structure by instead of its
+        /// area's, so one structure of an area can be a target alone. Null for the original missions.</summary>
+        public string ObjectiveFile;
     }
 
     /// <summary>FTBL body: name[16], then 0..8 slots of i32 x, z (model units) and heading (16.16 degrees).</summary>
@@ -756,7 +759,7 @@ namespace MW2.Formats
         }
 
         /// <summary>MTBL chunk at <paramref name="c"/> (offsets include the 8-byte chunk header, as the engine copies it).</summary>
-        static TeamOrders ReadOrders(byte[] d, int c, int length)
+        internal static TeamOrders ReadOrders(byte[] d, int c, int length)
         {
             var team = new TeamOrders
             {

@@ -1,0 +1,8 @@
+{
+  "id": "mwo-mechs",
+  "name": "MechWarrior Online Mechs",
+  "version": "1.3.1",
+  "author": "OpenWarThink",
+  "description": "Shows the mechs of your MechWarrior Online install in place of the original models (45 of the game's mechs have one), walking with their own MechWarrior Online animations and showing the barrels of their weapons, which the shots leave from, and seen from inside with their own cockpits. Set the folder in Mercenary -> MechWarrior Online Mechs. Only the look changes.",
+  "api": 1
+}

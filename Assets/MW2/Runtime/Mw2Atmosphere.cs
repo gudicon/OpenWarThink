@@ -15,6 +15,7 @@ namespace MW2
     /// </summary>
     public class Mw2Atmosphere : MonoBehaviour
     {
+        public string MissionId = ""; // graphics mod mission overrides; no original content is changed
         public Color32 FogColor = new Color32(200, 200, 200, 255);
         public Color32 SkyColor = new Color32(64, 64, 255, 255);
         [Tooltip("density=a: altitude scale of the fog strength, model units.")]
@@ -35,6 +36,23 @@ namespace MW2
         public bool SunIsDirection = true;
         [Tooltip("LITE sun vector, model units, engine axes.")]
         public Vector3 Sun;
+
+        // Direction from the sky origin to the authored solar disc, resolved by the mission builder.
+        public Vector3 VisibleSunDirection;
+        internal Formats.SkyGround.Light RenderingLightA
+        {
+            get
+            {
+                var light = LightA;
+                if (Mw2Remaster.Enabled && VisibleSunDirection.sqrMagnitude > .5f &&
+                    Shader.GetGlobalFloat("_Mw2Infrared") < .5f)
+                {
+                    light.IsDirection = true;
+                    light.Vector = -VisibleSunDirection;
+                }
+                return light;
+            }
+        }
 
         public Material CloudMaterial;
         public Vector2 CloudSpeed;
@@ -94,9 +112,10 @@ namespace MW2
         static readonly int FogParamsId = Shader.PropertyToID("_Mw2FogParams");
         Vector2 _cloudOffset;
 
-        void LateUpdate()
+        void LateUpdate() => ApplyView(Camera.main);
+
+        internal void ApplyView(Camera cam, bool advanceClouds = true)
         {
-            var cam = Camera.main;
             float height = cam != null ? cam.transform.position.y / Formats.PolyModel.UnitsToMeters : 0f;
 
             float strength = 1f;
@@ -134,11 +153,12 @@ namespace MW2
             // zglide.dll calls grFogColorValue only there (0x10001b60). The mixed colour above is only the clear colour.
             // FogScale is 1 unless a graphics mod (graphics/quality.json "fogDistance") moves the fog.
             Shader.SetGlobalColor(FogColorId, FogColor);
+            Shader.SetGlobalColor("_Mw2HorizonFogColor", background);
             Shader.SetGlobalVector(FogParamsId, new Vector4(FogDistance > 0f ? 1f / (FogDistance * Mw2Graphics.FogScale) : 0f, strength, 1f, 0f));
 
             SetLights();
 
-            if (CloudMaterial != null)
+            if (CloudMaterial != null && advanceClouds)
             {
                 _cloudOffset += CloudSpeed * Time.deltaTime;
                 _cloudOffset.x -= Mathf.Floor(_cloudOffset.x);
@@ -168,8 +188,11 @@ namespace MW2
                 Shader.SetGlobalVector(LightParamsId, Vector4.zero);
                 return;
             }
+            Shader.SetGlobalVector("_Mw2VisibleSun", new Vector4(VisibleSunDirection.x, VisibleSunDirection.y,
+                VisibleSunDirection.z, Mw2Remaster.Enabled && VisibleSunDirection.sqrMagnitude > .5f &&
+                Shader.GetGlobalFloat("_Mw2Infrared") < .5f ? 1 : 0));
             Shader.SetGlobalColor(AmbientId, (Color)Ambient);
-            SetSlot(LightAColorId, LightAVectorId, LightA);
+            SetSlot(LightAColorId, LightAVectorId, RenderingLightA);
             SetSlot(LightBColorId, LightBVectorId, LightB);
             Shader.SetGlobalVector(SunId, new Vector4(Sun.x, Sun.y, Sun.z, SunIsDirection ? 1f : 0f));
             Shader.SetGlobalVector(LightParamsId, new Vector4(AmbientLevel, Mathf.Clamp(GlobalIntensity, 0, 0x80), SunEnabled ? 1f : 0f, 1f));
@@ -177,6 +200,7 @@ namespace MW2
 
         void OnDisable()
         {
+            Shader.SetGlobalVector("_Mw2VisibleSun", Vector4.zero);
             Shader.SetGlobalVector(FogParamsId, Vector4.zero);
             Shader.SetGlobalVector(LightParamsId, Vector4.zero);
             if (CloudMaterial != null) CloudMaterial.mainTextureOffset = Vector2.zero;

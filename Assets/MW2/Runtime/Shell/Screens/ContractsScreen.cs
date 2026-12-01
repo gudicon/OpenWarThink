@@ -24,6 +24,11 @@ namespace MW2.Shell
         static ShellAnim _previous, _next, _accept;
         static int _selected;
 
+        // Read-only view for the COMMAND layout: the shown offer's employer (shape name) and its place in the list.
+        internal static string PresentationEmployer => _offers != null && _selected < _offers.Count ? _offers[_selected].Employer.ToUpperInvariant() : null;
+        internal static int PresentationIndex => _selected;
+        internal static int PresentationCount => _offers?.Count ?? 0;
+
         public static void Open(Mw2Shell shell)
         {
             _shell = shell;

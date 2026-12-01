@@ -15,7 +15,7 @@ namespace MW2
     /// </summary>
     public sealed class Mw2GraphicsDepth : MonoBehaviour
     {
-        const int SunSize = 4096;
+        bool _drawing;
         static Mw2GraphicsDepth s_host;
         static readonly int SunMapId = Shader.PropertyToID("_Mw2SunShadowMap");
         static readonly int SunVpId = Shader.PropertyToID("_Mw2SunShadowVP");
@@ -33,6 +33,7 @@ namespace MW2
         RenderTexture _sunMap, _viewDepth, _viewSurface, _envShown, _envDrawn;
         readonly RenderBuffer[] _viewTargets = new RenderBuffer[2];
         int _envFace;
+        Vector3 _envCapturePosition;
         Shader _shader;
 
         /// <summary>Creates the host once; it stays for the whole run and draws only while the lighting is on.</summary>
@@ -49,7 +50,7 @@ namespace MW2
         {
             dir = Vector3.down;
             if (atmosphere == null || !atmosphere.LightsSet) return false;
-            var a = atmosphere.LightA;
+            var a = atmosphere.RenderingLightA;
             if (a.Color.r + a.Color.g + a.Color.b == 0) return false;
             var cam = Camera.main;
             Vector3 v = a.IsDirection ? a.Vector
@@ -59,11 +60,34 @@ namespace MW2
             return true;
         }
 
-        void OnEnable() => Application.onBeforeRender += Draw;
+        void OnEnable() => Camera.onPreCull += BeforeCamera;
+        void BeforeCamera(Camera camera) { if (camera == Camera.main) RenderFor(camera); }
+
+        /// <summary>Also used by offscreen validation: all depth/probe transforms must match the reviewed view.</summary>
+        public static void RenderFor(Camera camera)
+        {
+            Ensure();
+            if (s_host._drawing || camera == null) return;
+            s_host._drawing = true;
+            try { s_host.Draw(camera); }
+            finally { s_host._drawing = false; Shader.SetGlobalFloat(EnvPassId, 0); }
+        }
+
+        internal static void PrepareReview(Camera camera)
+        {
+            Ensure();
+            s_host._envFace = 0;
+            RenderFor(camera);
+            var q = Mw2Graphics.Current;
+            if (!q.Lighting || !q.Probe) return;
+            s_host._drawing = true;
+            try { for (int i = 0; i < 6 && s_host._envFace != 0; i++) s_host.DrawEnv(camera, q); }
+            finally { s_host._drawing = false; Shader.SetGlobalFloat(EnvPassId, 0); }
+        }
 
         void OnDisable()
         {
-            Application.onBeforeRender -= Draw;
+            Camera.onPreCull -= BeforeCamera;
             Shader.SetGlobalVector(SunParamsId, Vector4.zero);
             Shader.SetGlobalVector(ViewParamsId, Vector4.zero);
             Shader.SetGlobalVector(EnvParamsId, Vector4.zero);
@@ -86,12 +110,11 @@ namespace MW2
             return c;
         }
 
-        void Draw()
+        void Draw(Camera cam)
         {
             var q = Mw2Graphics.Current;
-            var cam = Camera.main;
             var atmosphere = Mw2Atmosphere.Instance;
-            bool on = q.Lighting && cam != null && atmosphere != null && atmosphere.isActiveAndEnabled;
+            bool on = q.Lighting && cam != null && atmosphere != null && atmosphere.isActiveAndEnabled && Shader.GetGlobalFloat("_Mw2Infrared") < .5f;
             if (on && _shader == null)
             {
                 _shader = Shader.Find("MW2/Depth");
@@ -110,7 +133,7 @@ namespace MW2
 
         RenderTexture MakeCube(int size)
         {
-            var rt = new RenderTexture(size, size, 16, RenderTextureFormat.ARGB32)
+            var rt = new RenderTexture(size, size, 16, RenderTextureFormat.ARGBHalf)
             {
                 name = "MW2 reflection probe",
                 dimension = UnityEngine.Rendering.TextureDimension.Cube,
@@ -145,17 +168,20 @@ namespace MW2
             }
             if (_env == null) _env = MakeCamera("MW2 reflection probe");
             _env.CopyFrom(cam);
+            if (_envFace == 0) _envCapturePosition = cam.transform.position;
+            _env.transform.SetPositionAndRotation(_envCapturePosition, Quaternion.identity);
             _env.enabled = false;
             _env.targetTexture = null;
             _env.allowMSAA = false;
-            _env.allowHDR = false;
+            _env.allowHDR = true;
             _env.nearClipPlane = 0.3f;
             _env.farClipPlane = Mathf.Min(cam.farClipPlane, 4000f);
             int mask = 0;
             for (int i = 0; i < q.ProbeFacesPerFrame && _envFace + i < 6; i++) mask |= 1 << (_envFace + i);
             Shader.SetGlobalFloat(EnvPassId, 1f);
-            _env.RenderToCubemap(_envDrawn, mask);
-            Shader.SetGlobalFloat(EnvPassId, 0f);
+            Mw2VolumetricClouds.PrepareFor(_env); // clouds belong in reflections, never in replacement depth cameras
+            try { if (!Mw2VolumetricClouds.RenderProbe(_env,_envDrawn,mask)) _env.RenderToCubemap(_envDrawn, mask); }
+            finally { Shader.SetGlobalFloat(EnvPassId, 0f); }
             _envFace += q.ProbeFacesPerFrame;
             if (_envFace >= 6)
             {
@@ -179,9 +205,11 @@ namespace MW2
                 _sun.allowHDR = false;
                 _sun.useOcclusionCulling = false;
             }
+            int sunSize = q.ShadowResolution;
+            if (_sunMap != null && _sunMap.width != sunSize) { _sunMap.Release(); Destroy(_sunMap); _sunMap = null; }
             if (_sunMap == null)
             {
-                _sunMap = new RenderTexture(SunSize, SunSize, 24, RenderTextureFormat.RFloat)
+                _sunMap = new RenderTexture(sunSize, sunSize, 24, RenderTextureFormat.RFloat)
                     { name = "MW2 sun shadow map", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
                 _sunMap.Create();
             }
@@ -196,7 +224,7 @@ namespace MW2
             // Steady texels: the square moves in whole texels across the light, so its edges do not crawl.
             var rotation = Quaternion.LookRotation(dir, Mathf.Abs(dir.y) > 0.99f ? Vector3.forward : Vector3.up);
             Vector3 local = Quaternion.Inverse(rotation) * center;
-            float texel = 2f * half / SunSize;
+            float texel = 2f * half / sunSize;
             local.x = Mathf.Round(local.x / texel) * texel;
             local.y = Mathf.Round(local.y / texel) * texel;
             center = rotation * local;
@@ -216,7 +244,7 @@ namespace MW2
             Shader.SetGlobalMatrix(SunVpId, _sun.projectionMatrix * view);
             Shader.SetGlobalVector(SunViewId, view.GetRow(2));
             Shader.SetGlobalVector(SunParamsId, new Vector4(1f / depth, texel * 1.5f / depth, q.Shadows, 1f));
-            Shader.SetGlobalVector(SunTexelId, new Vector4(1f / SunSize, texel * 1.5f, 0, 0));
+            Shader.SetGlobalVector(SunTexelId, new Vector4(1f / sunSize, texel * .7f, 0, 0));
         }
 
         void DrawView(Camera cam)
@@ -236,6 +264,7 @@ namespace MW2
                 _viewSurface.Create();
             }
             _view.CopyFrom(cam);
+            _view.transform.SetPositionAndRotation(cam.transform.position, cam.transform.rotation);
             _view.enabled = false;
             _view.clearFlags = CameraClearFlags.SolidColor;
             _view.backgroundColor = Color.white;
@@ -244,7 +273,9 @@ namespace MW2
             _viewTargets[0] = _viewDepth.colorBuffer;
             _viewTargets[1] = _viewSurface.colorBuffer;
             _view.SetTargetBuffers(_viewTargets, _viewDepth.depthBuffer);
-            _view.RenderWithShader(_shader, "Mw2Depth");
+            Shader.SetGlobalFloat("_Mw2DepthViewPass", 1);
+            try { _view.RenderWithShader(_shader, "Mw2Depth"); }
+            finally { Shader.SetGlobalFloat("_Mw2DepthViewPass", 0); }
             _view.targetTexture = null;
             Matrix4x4 p = cam.projectionMatrix;
             Shader.SetGlobalTexture(ViewDepthId, _viewDepth);

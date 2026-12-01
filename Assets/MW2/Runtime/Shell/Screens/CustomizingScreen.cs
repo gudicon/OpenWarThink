@@ -64,6 +64,35 @@ namespace MW2.Shell
         /// <summary>The summary's slot marks DAT_100c7678.</summary>
         static readonly bool[] _marks = new bool[96];
 
+        // Read-only presentation data. All actions still go through Clicked and its original validation.
+        public static bool PresentationMain => _m != null && !_closed && !_editing && !_summaryUp && !_m.EnginePanel && !_m.ArmorPanel && !_m.Assigning;
+        public static MechRecord PresentationMech => _m?.Mech;
+        public static int PresentationCost => _m?.Price ?? 0;
+        public static int PresentationSection => _m?.Section ?? 0;
+        public static int PresentationTab => _m?.Tab ?? 2;
+        public static IEnumerable<ShellItemList.Entry> PresentationSlots
+        {
+            get { if (_crits != null) for (int i = 2; i < _crits.Entries.Count; i++) if (_crits.Entries[i].Text != null) yield return _crits.Entries[i]; }
+        }
+        public sealed class CatalogView
+        {
+            public string Name;
+            public int Index, Kind, Slots, Stock, X, Y;
+            public bool Selected;
+        }
+        public static IEnumerable<CatalogView> PresentationCatalog
+        {
+            get
+            {
+                if (_items == null) yield break;
+                foreach (var entry in _items.Entries)
+                    if (entry.Click != null && _rows.TryGetValue(entry, out var row))
+                        yield return new CatalogView { Name = entry.Text?.Text.TrimEnd(':') ?? "", Index = row.Index, Kind = row.Kind,
+                            Slots = _m.RowCrits(row), Stock = _s.Career.Mode == 1 ? row.InStock : -1,
+                            X = entry.X + 2, Y = entry.Y + 2, Selected = entry.State > 0 };
+            }
+        }
+
         public static void Open(Mw2Shell s)
         {
             _s = s;

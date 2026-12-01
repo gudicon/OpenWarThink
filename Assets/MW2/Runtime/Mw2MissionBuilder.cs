@@ -16,14 +16,36 @@ namespace MW2
 
         /// <summary>The room's values over the mission's own, before anything reads them (World_LoadChunks 0x10070e92 with DAT_100a6c3c).</summary>
         public static System.Action<Mission> NetOverride;
+        /// <summary>Port extension point: changes the loaded mission records before anything reads them (a user scenario
+        /// replaces the map's units, nav points and orders with its own). Null for the original missions.</summary>
+        public static System.Action<Mission> MissionOverride;
 
         public static GameObject Build(PrjArchive prj, string gameFolder, string prefix, string mech, int lod, string mek,
                                        Mw2AssetSink sink = null, byte[] playerMekData = null,
                                        System.Func<string, byte[]> careerMek = null)
         {
+            GameObject result = null;
+            var steps = BuildSteps(prj, gameFolder, prefix, mech, lod, mek, r => result = r, null, sink, playerMekData, careerMek);
+            while (steps.MoveNext()) { }
+            return result;
+        }
+
+        /// <summary>
+        /// <see cref="Build"/> in steps: the same work, with a pause after each part of it so a loading display can draw
+        /// between them. <paramref name="progress"/> gets the share done (0..1) and what comes next; <paramref name="done"/>
+        /// the mission root (null when it could not be built). Run it as a coroutine, or to its end in one call.
+        /// </summary>
+        public static System.Collections.IEnumerator BuildSteps(PrjArchive prj, string gameFolder, string prefix, string mech, int lod, string mek,
+                                                                 System.Action<GameObject> done, System.Action<float, string> progress = null,
+                                                                 Mw2AssetSink sink = null, byte[] playerMekData = null,
+                                                                 System.Func<string, byte[]> careerMek = null)
+        {
+            progress?.Invoke(0f, "Reading the mission");
+            yield return null;
             sink ??= new Mw2AssetSink();
             var mission = Mission.Load(prj, prefix);
             NetOverride?.Invoke(mission);
+            MissionOverride?.Invoke(mission);
             // World_LoadChunks10073313/10073491 builds the human GPS's model/MEK.
             // A campaign normally supplies it through userstar, but SIG2 authors
             // its own Pegasus instead. An unrelated written roster MEK cannot
@@ -47,7 +69,8 @@ namespace MW2
             if (mission.PaletteIds == null || mission.PaletteIds.Length == 0)
             {
                 Debug.LogError($"MW2: mission {prefix}: no palette group found (missing: {string.Join(", ", mission.Missing)})");
-                return null;
+                done?.Invoke(null);
+                yield break;
             }
             // The palette of the starting time of day (INIT period -> PALG mode, 0x1001f6a1); entry 0 is daytime.
             var palEntry = prj.Entries("PAL").FirstOrDefault(e => e.Id == mission.StartPaletteId);
@@ -63,9 +86,12 @@ namespace MW2
             var lightTable = lightEntry.Name != null ? Palette.Decode(prj.Read(lightEntry)) : palette;
             var flatMaterial = sink.PaletteMaterial(palette, $"{dir}/Flat.mat", lightTable);
             var material = flatMaterial;
+            progress?.Invoke(0.06f, "Textures");
+            yield return null;
             var textures = new Mw2TextureBank(prj, mission, palette, dir, sink, flatMaterial.GetTexture("_Palette") as Texture2D);
             (PolyMeshBuilder.TextureInfo info, Material material)? TextureFor(int key) => textures.Get(key);
-            Mw2Graphics.SetMissionTextures(textures.KeyNames());   // graphics mods: the surface classes of unit parts
+            Mw2Graphics.SetMissionTextures(textures.KeyNames(), textures.PaintTints(), textures.PaintMacros());
+            Mw2MechTextures.SetOriginalPbrSources(textures.OriginalPbrSources(),textures.KeyNames());
             Shader.SetGlobalVector("_Mw2GlassColor", textures.GlassColor());   // graphics/detail.json "opaqueGlass"
 
             var meshCache = new Dictionary<int, List<(Mesh mesh, Material[] materials)>>();
@@ -120,8 +146,13 @@ namespace MW2
             audio.CdTrack = mission.CdTrack;
             audio.ClimateSoundRange = mission.SoundRange;
             int placed = 0, skipped = 0, destructibles = 0;
+            int areaIndex = 0;
             foreach (var (file, nodes) in mission.Areas)
             {
+                progress?.Invoke(0.15f + 0.45f * areaIndex / Mathf.Max(1, mission.Areas.Count),
+                                 $"Terrain and buildings ({areaIndex + 1} of {mission.Areas.Count})");
+                areaIndex++;
+                yield return null;
                 var area = new GameObject(file);
                 area.transform.SetParent(root.transform, false);
                 var areaNodes = new Dictionary<int, Transform>();
@@ -174,7 +205,7 @@ namespace MW2
                 {
                     if (!areaNodes.TryGetValue(gt.Node, out var intact)) continue;
                     var destructible = intact.gameObject.AddComponent<Mw2Destructible>();
-                    destructible.File = gt.File;
+                    destructible.File = gt.ObjectiveFile ?? gt.File;
                     destructible.DisplayName = string.IsNullOrEmpty(gt.Name) ? intact.name : gt.Name;
                     destructible.ObjectiveMask = gt.ObjectiveMask;
                     destructible.Strength = gt.Strength;
@@ -212,6 +243,10 @@ namespace MW2
                 }
             }
 
+            // The last pause: from here on the player, the director and the units are made in one go, so no
+            // component's Start runs on a half-built mission.
+            progress?.Invoke(0.6f, $"Sky, light, mechs and units ({mission.Spawns.Count})");
+            yield return null;
             var skyObjects = new List<GameObject>();
             foreach (var (file, nodes) in mission.Sky)
             {
@@ -252,6 +287,40 @@ namespace MW2
 
             Mw2PaletteFade.Add(root, prj, mission);     // the palette on the screen: start fade-in, time of day, infrared, flashes
             var atmosphere = root.AddComponent<Mw2Atmosphere>();
+            atmosphere.MissionId = mission.Prefix;
+            // Match the main remaster light to the actual solar disc, including the sky node transforms.
+            // LITE and SKYGND directions are independent of this artwork (notably BET3).
+            var textureNames = textures.KeyNames();
+            var solarTextures = new HashSet<Texture>();
+            foreach (var pair in textureNames)
+                if (pair.Value.IndexOf("SUN", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var solar = TextureFor(pair.Key);
+                    if (solar.HasValue && solar.Value.material.mainTexture != null)
+                        solarTextures.Add(solar.Value.material.mainTexture);
+                }
+            Vector3 solarCentre = Vector3.zero;
+            int solarVertices = 0;
+            foreach (var sky in skyObjects)
+                foreach (var filter in sky.GetComponentsInChildren<MeshFilter>())
+                {
+                    var renderer = filter.GetComponent<Renderer>();
+                    if (renderer == null || filter.sharedMesh == null) continue;
+                    var mesh = filter.sharedMesh;
+                    var vertices = mesh.vertices;
+                    var materials = renderer.sharedMaterials;
+                    for (int sub = 0; sub < mesh.subMeshCount && sub < materials.Length; sub++)
+                    {
+                        if (materials[sub] == null || !materials[sub].HasProperty("_MainTex") || !solarTextures.Contains(materials[sub].mainTexture)) continue;
+                        foreach (int index in mesh.GetIndices(sub).Distinct())
+                        {
+                            solarCentre += filter.transform.TransformPoint(vertices[index]) - sky.transform.position;
+                            solarVertices++;
+                        }
+                    }
+                }
+            if (solarVertices > 0) atmosphere.VisibleSunDirection = (solarCentre / solarVertices).normalized;
+
             if (skyGround != null)
             {
                 atmosphere.FogColor = skyGround.Fog;
@@ -267,6 +336,8 @@ namespace MW2
             }
             else atmosphere.DensityA = 0f;
             atmosphere.CloudMaterial = TextureFor(0x18c)?.material;
+            foreach (var sky in skyObjects)
+                sky.GetComponent<Mw2FollowCameraXZ>().MarkCloudLayer(atmosphere.CloudMaterial);
             // Lights need both the LITE chunk (sun, ambient level) and the SKYGND.PAR line (amb/wa/wb).
             atmosphere.LightsSet = mission.HasLight && skyGround != null;
             atmosphere.AmbientLevel = mission.AmbientLevel;
@@ -588,7 +659,8 @@ namespace MW2
                       $"nav points={mission.NavPoints.Count}, spawns={string.Join("; ", mission.Spawns.Select(s => $"{s.DisplayName} [{s.Model}/{s.Loadout}]"))}" +
                       $", units spawned={units}" + (unitNotes.Count > 0 ? $" ({string.Join("; ", unitNotes)})" : "") +
                       (mission.Missing.Count > 0 ? $", missing files: {string.Join(", ", mission.Missing)}" : ""));
-            return root;
+            progress?.Invoke(1f, "Ready");
+            done?.Invoke(root);
         }
 
         /// <summary>Assembles a mech with animator and controller; meshes go to &lt;MW2Data&gt;/Mechs/&lt;mech&gt;_LOD&lt;n&gt;.</summary>
@@ -726,6 +798,23 @@ namespace MW2
                     target.AddComponent<MeshFilter>().sharedMesh = meshes[k].mesh;
                     var renderer = target.AddComponent<MeshRenderer>();
                     renderer.sharedMaterials = meshes[k].materials;
+                    var mapBlock = new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(mapBlock);
+                    // Explicit scenery ownership prevents map textures reaching units or cockpits.
+                    bool mapRock = name.IndexOf("MESA", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("MTN", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    mapBlock.SetFloat("_Mw2MapStructure", mapRock ? 0 : 1);
+                    renderer.SetPropertyBlock(mapBlock);
+                    // Mesa and mountain artwork stretches its pixel UVs over tall cliff faces.
+                    // Mark the whole terrain model so remaster projection stays consistent across facets and LODs.
+                    if (name.IndexOf("MESA", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("MTN", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var terrainBlock = new MaterialPropertyBlock();
+                        renderer.GetPropertyBlock(terrainBlock);
+                        terrainBlock.SetFloat("_Mw2SceneryProjection", 1);
+                        renderer.SetPropertyBlock(terrainBlock);
+                    }
                     renderer.enabled = !rubble;
                     var imageNode = target.AddComponent<Mw2ImageNode>();
                     imageNode.Flags = (int)(n.Flags & 0xffff); imageNode.Apply();
@@ -968,6 +1057,7 @@ namespace MW2
         /// </summary>
         static void CreateGround(Transform parent, Material material, string dir, Mw2AssetSink sink, float repeatMeters)
         {
+            Mw2Remaster.GroundSource(material);
             Color32 color = repeatMeters > 0 ? new Color32(255, 255, 255, 255) : new Color32(70, 70, 64, 255);
             const float half = 20000f;
             var corners = new[]
@@ -1016,6 +1106,26 @@ namespace MW2
         readonly Dictionary<int, (PolyMeshBuilder.TextureInfo info, Material material)?> _byKey = new();
         readonly Dictionary<int, (PolyMeshBuilder.TextureInfo info, Material material)> _byCel = new();
 
+        public Dictionary<int, Color[]> OriginalPbrSources()
+        {
+            var result = new Dictionary<int, Color[]>();
+            foreach (var pair in _mission.TextureKeys)
+            {
+                if(pair.Key<0x100 || pair.Key>=0x200 || pair.Value.Count==0 ||
+                    !_celById.TryGetValue(pair.Value[0],out var entry)) continue;
+                var cel=Cel.Decode(_prj.Read(entry));
+                var pixels=new Color[128*128];
+                for(int y=0;y<128;y++) for(int x=0;x<128;x++)
+                {
+                    byte index=cel.Indices[(y*cel.Height/128)*cel.Width+x*cel.Width/128];
+                    pixels[(127-y)*128+x]=cel.HasOwnColors ?
+                        (Color)(index<cel.Colors.Length?cel.Colors[index]:default) : (Color)_palette[index];
+                }
+                result[pair.Key]=pixels;
+            }
+            return result;
+        }
+
         public int RequestedCount => _byKey.Count;
         public int FoundCount => _byKey.Values.Count(value => value != null);
 
@@ -1042,6 +1152,77 @@ namespace MW2
             foreach (var pair in _mission.TextureKeys)
                 if (pair.Value.Count > 0 && _celById.TryGetValue(pair.Value[0], out var entry)) names[pair.Key] = entry.Name;
             return names;
+        }
+
+        /// <summary>Only PLATE skins may be replaced; insignia and weapon apertures keep their authored imagery.
+        /// A palette-coloured average preserves faction hue without retaining baked low-resolution panel shading.</summary>
+        public Dictionary<int, Color> PaintTints()
+        {
+            var tints = new Dictionary<int, Color>();
+            foreach (var pair in _mission.TextureKeys)
+            {
+                if (pair.Value.Count == 0 || !_celById.TryGetValue(pair.Value[0], out var entry) ||
+                    !entry.Name.StartsWith("PLATE", System.StringComparison.OrdinalIgnoreCase)) continue;
+                var cel = Cel.Decode(_prj.Read(entry));
+                Color sum = Color.black;
+                float weight = 0;
+                foreach (byte index in cel.Indices)
+                {
+                    Color color = cel.HasOwnColors ? (index < cel.Colors.Length ? cel.Colors[index] : default(Color32)) : _palette[index];
+                    float w = color.a * Mathf.Max(color.grayscale, 0.02f);
+                    sum += color * w; weight += w;
+                }
+                if (weight <= 0) continue;
+                Color mean = sum / weight;
+                float peak = Mathf.Max(mean.r, Mathf.Max(mean.g, mean.b));
+                // Keep a readable painted surface; scene lighting still determines day/night brightness.
+                mean *= 0.9f / Mathf.Max(peak, 0.05f);
+                mean.a = 1;
+                tints[pair.Key] = mean;
+            }
+            return tints;
+        }
+
+        /// <summary>Low-frequency original camouflage, stripped of tiny baked panel highlights.
+        /// New coating detail can replace the old plate pattern while retaining each faction's paint design.</summary>
+        public Dictionary<int, Color[]> PaintMacros()
+        {
+            var result = new Dictionary<int, Color[]>();
+            foreach (var pair in _mission.TextureKeys)
+            {
+                if (pair.Value.Count == 0 || !_celById.TryGetValue(pair.Value[0], out var entry) ||
+                    !entry.Name.StartsWith("PLATE", System.StringComparison.OrdinalIgnoreCase)) continue;
+                var cel = Cel.Decode(_prj.Read(entry));
+                var pixels = new Color[128 * 128];
+                Color mean = Color.black;
+                for (int y = 0; y < 128; y++)
+                    for (int x = 0; x < 128; x++)
+                    {
+                        Color sum = Color.black;
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int sx = ((x * cel.Width / 128 + dx) % cel.Width + cel.Width) % cel.Width;
+                                int sy = ((y * cel.Height / 128 + dy) % cel.Height + cel.Height) % cel.Height;
+                                byte index = cel.Indices[sy * cel.Width + sx];
+                                sum += cel.HasOwnColors ? (Color)(index < cel.Colors.Length ? cel.Colors[index] : default(Color32)) : _palette[index];
+                            }
+                        pixels[y * 128 + x] = sum / 9f; mean += sum / 9f;
+                    }
+                mean /= pixels.Length;
+                float boost = .85f / Mathf.Max(.05f, Mathf.Max(mean.r, Mathf.Max(mean.g, mean.b)));
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    // Preserve camouflage chroma, but suppress baked low-resolution lighting and grime.
+                    // Panel relief and wear come from the new material channels instead.
+                    float value = pixels[i].grayscale;
+                    float cleanValue = Mathf.Lerp(mean.grayscale,value,.28f);
+                    pixels[i] *= cleanValue / Mathf.Max(value,.035f);
+                    pixels[i] *= boost; pixels[i].a = 1;
+                }
+                result[pair.Key] = pixels;
+            }
+            return result;
         }
 
         public (PolyMeshBuilder.TextureInfo info, Material material)? Get(int key)
@@ -1166,6 +1347,7 @@ namespace MW2
             // positive kinds through mode 8, which enables alpha blending in zglide.dll.
             var shader = cel.Kind > 0 ? "MW2/TexturedAlphaLit" : "MW2/TexturedLit";
             var mat = new Material(Shader.Find(shader)) { name = entry.Name, mainTexture = tex };
+            Mw2MapPbr.ConfigureMaterial(mat);
             if (paletted)
             {
                 mat.SetFloat("_Paletted", 1);

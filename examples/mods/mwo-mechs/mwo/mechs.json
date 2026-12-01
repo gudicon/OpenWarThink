@@ -1,0 +1,15 @@
+{
+  "folder": "",
+  "textureSize": 2048,
+  "brightness": 1.6,
+  "paintBrightness": 2.5,
+  "paints": [
+    ["#5a6650", "#3d4536", "#8a7a5a"],
+    ["#7a2a22", "#3a3a3a", "#b0a080"],
+    ["#2e4a6e", "#2b2b2b", "#a0a0a0"],
+    ["#b8a070", "#5a4a30", "#303030"]
+  ],
+  "mechs": {},
+  "variants": {},
+  "scale": {}
+}

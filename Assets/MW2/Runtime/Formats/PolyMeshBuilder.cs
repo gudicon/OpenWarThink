@@ -336,6 +336,8 @@ namespace MW2.Formats
                 if (keys[s] == -2) mesh.SetIndices(pointIndices, MeshTopology.Points, s);
                 else mesh.SetTriangles(orderedTriangles != null ? orderedTriangles[s].triangles : trisByKey[keys[s]], s);
             submeshKeys?.AddRange(keys);
+            if ((imageFlags & 0x100) != 0 && trisByKey.Values.Any(t => t.Count > 0))
+                mesh.RecalculateTangents(); // Additional shading data; original positions, UVs and normals stay intact.
             mesh.RecalculateBounds();
             return mesh;
         }

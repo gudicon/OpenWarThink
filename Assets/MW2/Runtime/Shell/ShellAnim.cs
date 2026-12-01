@@ -304,6 +304,7 @@ namespace MW2.Shell
         public void Add(ShellAnim a) => _items.Add(a);
         public void Remove(ShellAnim a) => _items.Remove(a);
         public int Count => _items.Count;
+        public IEnumerable<ShellAnim> DisplayItems => _items;
 
         public void Step()
         {

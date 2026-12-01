@@ -68,6 +68,8 @@ namespace MW2.Shell
         Mw2LaunchScreen _launchScreen;
 
         Texture2D _screen;
+        /// <summary>The shown 640 x 480 picture (row 0 at the bottom), for layouts that show part of it.</summary>
+        internal Texture2D ScreenPicture => _screen;
         Color32[] _pixels;
         readonly Stopwatch _clock = Stopwatch.StartNew();
 
@@ -203,7 +205,12 @@ namespace MW2.Shell
             Data = new ShellData(Prj, ShellTables.FromStore(GameFolder), GameFolder);
             Menu = ShellMenu.From(Data.Tables.Defaults.Menu);
             Menu.InsertAfter(ShellMenu.CockpitControls, ShellMenu.Mods, "&Mods");
+            Menu.AddToPopup("Mercenary", ShellMenu.PlayScenario, "&Play Scenario");
             Mw2Mods.Reload();
+            // Mod API: the tools the active mods put in the menu (tools/*.json), again after every new mod choice.
+            Mw2ModTools.Sync(Menu);
+            Mw2Mods.Changed -= SyncModTools;
+            Mw2Mods.Changed += SyncModTools;
             DifficultyConfig.UserFolder = SoundConfig.UserFolder = Application.persistentDataPath;
             InstantAction.UserFolder = Application.persistentDataPath;
             CombatVariablesScreen.Load(this);   // the shell's mw2snd.cfg / mw2dif.cfg blocks (FUN_1002782a, FUN_10027871)
@@ -226,11 +233,26 @@ namespace MW2.Shell
             }
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
-            PlayFlic("mintro", 0xc02b, 0xc02b);
+            int uiCheckAt = Array.IndexOf(Environment.GetCommandLineArgs(), "--command-ui-check");
+            if (uiCheckAt >= 0 && uiCheckAt + 1 < Environment.GetCommandLineArgs().Length)
+            {
+                Post(0xc02b, 0xc02b);
+                gameObject.AddComponent<ShellPresentationCheck>().Begin(this, Environment.GetCommandLineArgs()[uiCheckAt + 1]);
+            }
+            else if (ShellMwoPreviewCheck.Requested(out string previewFolder, out string previewCodes))
+            {
+                Post(0xc02b, 0xc02b);
+                gameObject.AddComponent<ShellMwoPreviewCheck>().Begin(this, previewFolder, previewCodes);
+            }
+            else PlayFlic("mintro", 0xc02b, 0xc02b);
         }
+
+        void SyncModTools() => Mw2ModTools.Sync(Menu);
 
         void OnDestroy()
         {
+            ShellModernPreview.Clear();
+            Mw2Mods.Changed -= SyncModTools;
             Prj?.Dispose();
             if (Instance == this) Instance = null;
         }
@@ -290,6 +312,7 @@ namespace MW2.Shell
                 var (msg, w) = _posted.Dequeue();
                 WindowProc(msg, w);
             }
+            TakePresentationClick();
             Anims.Now = Now;
             Anims.MouseX = MouseX;
             Anims.MouseY = MouseY;
@@ -406,6 +429,26 @@ namespace MW2.Shell
             (112, 0xc026), (113, 0xc024), (114, 0xc022), (115, 0xc01f), (116, 0xc020), (117, 0xc028),
             (118, 0xc01e), (119, 0xc01d), (120, 0xc02f), (121, 0xc030), (122, 0xc025), (123, 0xc012)
         };
+
+        Vector2Int? _presentationClick;
+
+        // Modern presentation controls feed the same screen handlers and validation as the classic hot spots.
+        Action<uint> _presentationHandler;
+        Action<int> _presentationHook;
+        public void PresentationClick(int x, int y)
+        {
+            _presentationClick = new Vector2Int(x, y); _presentationHandler = Handler; _presentationHook = Hook;
+        }
+        void TakePresentationClick()
+        {
+            if (!_presentationClick.HasValue) return;
+            if (Handler == _presentationHandler && Hook == _presentationHook)
+            {
+                MouseX = _presentationClick.Value.x; MouseY = _presentationClick.Value.y;
+                MouseClicked = true; MouseDouble = false;
+            }
+            _presentationClick = null;
+        }
 
         void PollInput()
         {
@@ -698,28 +741,48 @@ namespace MW2.Shell
         /// 0x10061aca before entering the simulation. Unity's builder runs on the main thread, so show
         /// the original screen for a second first; it remains visible while the builder is busy.
         /// </summary>
+        /// <summary>
+        /// The mission is built while the launch display shows (SimMain 0x100465ae: FUN_100615b0 before the world is
+        /// loaded, FUN_10061aca after): in steps (Mw2MissionBuilder.BuildSteps), so the display follows the real work.
+        /// </summary>
         IEnumerator LaunchMission(List<Career.LaunchEntry> roster, Career.LaunchEntry player, uint source)
         {
-            yield return new WaitForSecondsRealtime(2f);
+            // One frame for the display to appear before the work starts.
+            yield return null;
             GameObject root = null;
+            IEnumerator steps = null;
+            string prefix = Career.Mission.Substring(0, 4);
             try
             {
-                string prefix = Career.Mission.Substring(0, 4);
+                if (Prj.TryFind("BWD", prefix + "SCN1", out var scn))
+                {
+                    var (title, subtitle) = ScenarioMaps.MissionLabel(Prj, Prj.Read(scn), prefix);
+                    _launchScreen.Title = title ?? prefix;
+                    _launchScreen.Subtitle = subtitle ?? "";
+                }
+                else _launchScreen.Title = prefix;
                 // FUN_100748e8: userstar.bwd from the roster; wingmen use the shell's written MEKs.
                 byte[] userstar = Career.Mode == 2 ? Data.ReadLoose("userstar") : UserStar.Build(roster, Career, Data.Tables, Prj);
                 Mission.LooseBwd = name => string.Equals(name, "userstar", StringComparison.OrdinalIgnoreCase) ? userstar : Data.ReadLoose(name);
-                try
-                {
-                    var meks = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var entry in roster)
-                        if (entry.MekData != null) meks[entry.MekName.Length > 8 ? entry.MekName.Substring(0, 8) : entry.MekName] = entry.MekData;
-                    root = Mw2MissionBuilder.Build(Prj, GameFolder, prefix, player.Model.ToLowerInvariant(), 1, player.MekName,
-                        playerMekData: player.MekData,
-                        careerMek: name => meks.TryGetValue(name, out var b) ? b : Career.Mode == 2 ? InstantAction.LoadMek(Data, name) : null);
-                }
-                finally { Mission.LooseBwd = null; }
+                var meks = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in roster)
+                    if (entry.MekData != null) meks[entry.MekName.Length > 8 ? entry.MekName.Substring(0, 8) : entry.MekName] = entry.MekData;
+                steps = Mw2MissionBuilder.BuildSteps(Prj, GameFolder, prefix, player.Model.ToLowerInvariant(), 1, player.MekName,
+                    r => root = r, (share, stage) => { _launchScreen.Progress = share; _launchScreen.Stage = stage; },
+                    playerMekData: player.MekData,
+                    careerMek: name => meks.TryGetValue(name, out var b) ? b : Career.Mode == 2 ? InstantAction.LoadMek(Data, name) : null);
             }
             catch (Exception error) { Debug.LogException(error); }
+            // Each step, then a frame for the display; the loose files stay readable until the last step.
+            while (steps != null)
+            {
+                bool more;
+                try { more = steps.MoveNext(); }
+                catch (Exception error) { Debug.LogException(error); more = false; }
+                if (!more) break;
+                yield return null;
+            }
+            Mission.LooseBwd = null;
             Destroy(_launchScreen);
             _launchScreen = null;
             _launching = false;
@@ -787,6 +850,16 @@ namespace MW2.Shell
                 byte[] mek = unit != null ? unit.WriteMek() : null;
                 if (mek != null) written[unit.MekName] = mek;
             }
+            // Pilot progress mod (port addition): what each wingman's mech did, by MEK name like the written MEKs.
+            var wingmen = new Dictionary<string, MW2.Shell.PilotProgress.Result>(StringComparer.OrdinalIgnoreCase);
+            var player = Mw2MechCombat.PlayerUnit;
+            bool won = director != null && director.MissionResult == Mw2MissionDirector.Result.Success;
+            foreach (var unit in Mw2MechCombat.All)
+            {
+                if (unit == null || unit.IsPlayer || player == null || unit.Team != player.Team || string.IsNullOrEmpty(unit.MekName)) continue;
+                wingmen[unit.MekName] = new MW2.Shell.PilotProgress.Result
+                    { Survived = !unit.Destroyed, Won = won, MechKills = unit.EnemyMechKills, OtherKills = unit.EnemyOtherKills };
+            }
             MissionReportFile = director != null ? director.BuildReport() : null;
             CombatCareerFile = (byte[])Mw2MissionDirector.Stats.Data.Clone();
             // Salvage_Write 0x10059d0f: srand(time(0)), then rand() for the 0x60 values of every wreck.
@@ -819,12 +892,30 @@ namespace MW2.Shell
             CombatVariablesScreen.Load(this);
             SalvageFile = salvage;
             SalvageOpened = false;
+            ApplyPilotProgress(wingmen);
             uint next = Career.ReturnFromMission(name =>
                 written.TryGetValue(name, out var mek) ||
                 written.TryGetValue(name.Length > 8 ? name.Substring(0, 8) : name, out mek)
                     ? MechRecord.FromMek(name, mek, Data.Tables, Career.NextId) : null, Data.Tables);
             FlushKeys();
             Post(next, next);
+        }
+
+        /// <summary>Pilot progress mod (career/pilot-progress.json, port addition): experience and promotions of the
+        /// launched wingmen, before ReturnFromMission clears the launch marks; the lines go to the debriefing.</summary>
+        void ApplyPilotProgress(Dictionary<string, MW2.Shell.PilotProgress.Result> wingmen)
+        {
+            MW2.Shell.PilotProgress.LastNotes = "";
+            var rules = MW2.Shell.PilotProgress.Active;
+            if (rules == null || Career == null) return;
+            MW2.Shell.PilotProgress.LastNotes = rules.ApplyMission(Career, mek =>
+                wingmen.TryGetValue(mek, out var r) || wingmen.TryGetValue(mek.Length > 8 ? mek.Substring(0, 8) : mek, out r)
+                    ? r : (MW2.Shell.PilotProgress.Result?)null);
+            foreach (var p in Career.UnitPilots)
+                if (!p.Player && p.MechId != -1)
+                    Debug.Log($"MW2 pilot progress: {p.Name} {MW2.Shell.PilotProgress.Rank(p)} gunnery {MW2.Shell.PilotProgress.Effective(p, MW2.Shell.PilotProgress.GunneryOffset)} " +
+                              $"piloting {MW2.Shell.PilotProgress.Effective(p, MW2.Shell.PilotProgress.SkillOffset)} " +
+                              $"xp {MW2.Shell.PilotProgress.Experience(p)} kills {MW2.Shell.PilotProgress.Kills(p)}");
         }
 
         /// <summary>
@@ -834,8 +925,16 @@ namespace MW2.Shell
         /// </summary>
         public static int MoviesOn = 1;     // DAT_100a4348
 
+        /// <summary>Port addition for test runs: --no-movies skips every full-screen flic, the intro included.</summary>
+        public static readonly bool NoMovies = Array.IndexOf(Environment.GetCommandLineArgs(), "--no-movies") >= 0;
+
         public void PlayFlic(string name, uint msg, uint wParam)
         {
+            if (NoMovies)
+            {
+                if (msg != 0xc004) Post(msg, wParam);     // as FlicHandler at the end of the flic
+                return;
+            }
             if (MoviesOn == 0 && name != "mintro" && name != "mend" && msg != 0xc004)
             {
                 Post(msg, wParam);
@@ -890,6 +989,7 @@ namespace MW2.Shell
         /// <summary>The 640x480 picture fitted into the window with its 4:3 shape; movies use a centered 320x200 viewport.</summary>
         internal Rect ScreenRect()
         {
+            if (ShellModernUI.Enabled && !FlicRunning && !LowRes) return ShellModernUI.ContentRect();
             float aspect = 4f / 3f;
             float w = Screen.width, h = Screen.height;
             if (w / h > aspect) w = h * aspect; else h = w / aspect;
@@ -933,6 +1033,8 @@ namespace MW2.Shell
         Action<int> _dialogDone;
 
         public bool DialogOpen => _dialogLines != null;
+        /// <summary>Answers the open dialog (rendered checks only).</summary>
+        internal void AnswerDialog(int result) { if (_dialogLines != null) CloseDialog(result); }
 
         void UpdateDialog()
         {
@@ -1013,6 +1115,11 @@ namespace MW2.Shell
                     Menu.Enable(ShellMenu.SaveLoad, false);
                     ModsScreen.Open(this);
                     break;
+                case ShellMenu.PlayScenario:
+                    // Port extension: the exported user scenarios (ScenarioListScreen), opened as a hook like Mods.
+                    CloseHook();
+                    ScenarioListScreen.Open(this);
+                    break;
                 case ShellMenu.FirstCircuit:
                     // FUN_100440bc, The First Circuit and Save/Load off, FUN_1000fe40.
                     CloseHook();
@@ -1078,6 +1185,13 @@ namespace MW2.Shell
                     }
                     break;
                 default:
+                    // Mod API: a tool of an active mod (Mw2ModTools).
+                    if (Mw2ModTools.IsTool(id))
+                    {
+                        CloseHook();
+                        Mw2ModTools.Run(id, this);
+                        break;
+                    }
                     uint target = ShellMenu.FacilityTarget(id);
                     if (target == 0 || target == cur) break;
                     if (cur == 0xc039 && (id == ShellMenu.Inventory || id == ShellMenu.Financial || id == ShellMenu.Repair ||
@@ -1104,6 +1218,7 @@ namespace MW2.Shell
         /// <summary>The mouse over the menu bar or an open popup: the screen does not get the click.</summary>
         bool MenuHasMouse()
         {
+            if (ShellModernUI.Enabled && !FlicRunning) return ShellModernUI.HasMouse();
             if (!_menuShown) return false;
             Vector2 m = Input.mousePosition;
             return _menuArea.Contains(new Vector2(m.x, Screen.height - m.y));
@@ -1147,7 +1262,8 @@ namespace MW2.Shell
                         if (!item.Separator)
                         {
                             string[] parts = ShellFont.Tr(item.Text).Replace("&", "").Split('\t');
-                            GUI.enabled = !item.Grayed && Array.IndexOf(PortedCommands, item.Id) >= 0;
+                            GUI.enabled = !item.Grayed && (Array.IndexOf(PortedCommands, item.Id) >= 0 ||
+                                                           item.Id == ShellMenu.PlayScenario || Mw2ModTools.IsTool(item.Id));
                             var row = new Rect(x + 2, y + 2, iw - 4, ih);
                             if (GUI.Button(row, parts[0], GUI.skin.label))
                             {
@@ -1209,6 +1325,15 @@ namespace MW2.Shell
                 return;
             }
             if (_screen == null) return;
+            if (ShellModernUI.Enabled && !FlicRunning && !LowRes)
+            {
+                ShellModernUI.Draw(this);
+                ControlsScreen.Draw(this);
+                ModsScreen.Draw(this);
+                ScenarioListScreen.Draw(this);
+                if (_dialogLines != null) DrawDialog();
+                return;
+            }
             var r = ScreenRect();
             if (Event.current.type == EventType.Repaint)
             {
@@ -1231,6 +1356,7 @@ namespace MW2.Shell
             DrawMenu(r);
             ControlsScreen.Draw(this);
             ModsScreen.Draw(this);
+            ScenarioListScreen.Draw(this);
             if (_dialogLines != null && Event.current.type == EventType.Repaint) DrawDialog();
         }
 
@@ -1238,6 +1364,7 @@ namespace MW2.Shell
         /// scaled from dialog units to the shown 640 x 480 screen.</summary>
         void DrawDialog()
         {
+            if (ShellModernUI.Enabled) { ShellModernUI.Modal(_dialogLines, _dialogYesNo, CloseDialog); return; }
             var r = ScreenRect();
             float k = r.width / 640f * 1.75f;
             float w = (_dialogYesNo ? 208 : 224) * k, h = (_dialogYesNo ? 85 : 95) * k;

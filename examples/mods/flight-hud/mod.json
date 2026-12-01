@@ -1,0 +1,8 @@
+{
+  "id": "flight-hud",
+  "name": "FLIGHT / Tactical HUD",
+  "version": "1.12.0",
+  "author": "OpenWarThink",
+  "description": "Fighter HUD with cyan symbology, curved throttle and jet fuel scales, wide pitch ladder, acquisition pipper and compact weapon panel. Requires the flight HUD runtime.",
+  "api": 1
+}

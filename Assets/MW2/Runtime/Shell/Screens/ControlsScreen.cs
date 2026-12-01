@@ -95,23 +95,29 @@ namespace MW2.Shell
         // ---- look: the original Cockpit Controls screen (FUN_1000f864): black, a red title, text options in
         // white (selectable), red (selected) and grey (unselectable), no buttons ----
 
-        static readonly Color White = new Color32(236, 236, 236, 255), Red = new Color32(230, 32, 32, 255),
-            Grey = new Color32(140, 140, 140, 255), TitleShadow = new Color32(90, 0, 0, 255);
+        static Color White => ShellModernUI.Enabled ? new Color32(233, 237, 240, 255) : new Color32(236, 236, 236, 255);
+        static Color Red => ShellModernUI.Enabled ? new Color32(244, 180, 78, 255) : new Color32(230, 32, 32, 255);
+        static Color Grey => ShellModernUI.Enabled ? new Color32(143, 158, 172, 255) : new Color32(140, 140, 140, 255);
+        static Color TitleShadow => ShellModernUI.Enabled ? Color.clear : new Color32(90, 0, 0, 255);
         static GUIStyle _title, _titleShadow, _grey, _greyWrap, _header, _red, _option, _optionRed, _legendWhite, _legendRed, _legendGrey;
         static int _fontSize;
+        static bool _modern;
         static Texture2D _black;
 
         static void Styles(float pictureHeight)
         {
             int size = Mathf.Clamp(Mathf.RoundToInt(pictureHeight / 42f), 12, 30);
-            if (_title != null && size == _fontSize) return;
+            if (_title != null && size == _fontSize && _modern == ShellModernUI.Enabled) return;
+            _modern = ShellModernUI.Enabled;
             _fontSize = size;
             if (_black == null)
             {
                 _black = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
-                _black.SetPixel(0, 0, Color.black);
+                _black.SetPixel(0, 0, ShellModernUI.Enabled ? new Color32(12, 17, 23, 255) : Color.black);
                 _black.Apply();
             }
+            _black.SetPixel(0, 0, ShellModernUI.Enabled ? new Color32(12, 17, 23, 255) : Color.black);
+            _black.Apply();
             GUIStyle Text(Color c, int fontSize, FontStyle style = FontStyle.Normal) => new GUIStyle(GUI.skin.label)
             {
                 fontSize = fontSize, fontStyle = style, normal = { textColor = c, background = null },
@@ -152,7 +158,7 @@ namespace MW2.Shell
             Styles(picture.height);
 
             // The whole window black, like the original screen over the shell.
-            if (e.type == EventType.Repaint) GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), _black);
+            if (e.type == EventType.Repaint) GUI.DrawTexture(ShellModernUI.Enabled ? picture : new Rect(0, 0, Screen.width, Screen.height), _black);
             var area = new Rect(picture.x + picture.width * 0.03f, picture.y + picture.height * 0.02f,
                                 picture.width * 0.94f, picture.height * 0.96f);
             GUILayout.BeginArea(area);

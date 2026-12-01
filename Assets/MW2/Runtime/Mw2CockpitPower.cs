@@ -69,6 +69,11 @@ namespace MW2
                 return false;
             }
             if (state == 4 || state == 5 || !layout) return true;
+            if (FlightStyle.Enabled && (state == 0 || state == 1) && CockpitView && !MissileCamera)
+            {
+                DrawFlightStartup(_combat.HudStartupProgress);
+                return true;
+            }
 
             bool up = state == 1;
             if (up) DrawRevealedRows();

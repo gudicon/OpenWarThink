@@ -235,6 +235,9 @@ namespace MW2
             return true;
         }
 
+        /// <summary>Port addition: the cockpit view's turn without the pilot's free look (a mod's cockpit model follows it).</summary>
+        internal Quaternion ViewRotation => Eye != null ? CockpitRotation() : transform.rotation;
+
         /// <summary>The angles of Camera_CockpitView 0x100235e1 (see PlaceCamera).</summary>
         Quaternion CockpitRotation()
         {
@@ -269,6 +272,7 @@ namespace MW2
         Rect GaugeRect(int g)
         {
             if (_gaugeOverride == g) return _gaugeOverrideRect;
+            if (FlightRect(g, out var flight)) return flight;
             var r = Layout.Rects[g];
             return new Rect(r.x * Sx, r.y * Sy, r.width * Sx, r.height * Sy);
         }
@@ -277,6 +281,7 @@ namespace MW2
         {
             var o = Layout.Origins[g];
             if (_gaugeOverride == g) return _gaugeOverrideRect.position + Vector2.Scale(o, _gaugeOverrideRect.size);
+            if (FlightRect(g, out var flight)) return flight.position + Vector2.Scale(o, flight.size);
             var r = Layout.Rects[g];
             return new Vector2((r.x + o.x * r.width) * Sx, (r.y + o.y * r.height) * Sy);
         }
@@ -381,7 +386,8 @@ namespace MW2
 
         void OnGUI()
         {
-            if (!IsPlayer || Event.current.type != EventType.Repaint) return;
+            if (!IsPlayer) return;
+            if (Event.current.type != EventType.Repaint) { ModernMenuInput(); return; }
             DrawCockpitGui();
         }
 
@@ -410,8 +416,12 @@ namespace MW2
             if (DrawPowerHud()) { DrawCommandMenu(); DrawMessage(); return; }
 
             // Radar modes 1 and 2 (FUN_1004f56d -> Map_DrawRadar); the map (4) has no 2D part.
-            if (RadarMode == 1 || RadarMode == 2) DrawRadar(RadarRect());
-            DrawGauges();
+            if (FlightHudEnabled) DrawFlightGauges();
+            else
+            {
+                if (RadarMode == 1 || RadarMode == 2) DrawRadar(RadarRect());
+                DrawGauges();
+            }
 
             // FUN_100338d9 0x100338d9: a nav target (+0xdc) as TGTNP6 at its position, off screen TGTOFFF6 clipped to the
             // screen (0x1004b71f); with another target FUN_10033594 0x10033594 draws the nav target +0x104 the same way.
@@ -429,8 +439,12 @@ namespace MW2
                 var aim = _twist != null ? _twist.Aim : transform.forward;
                 var sp = cam.WorldToScreenPoint(cam.transform.position + aim.normalized * 1000f);
                 if (sp.z > 0)
+                {
+                    if (FlightHudEnabled) DrawFlightReticle(new Vector2(sp.x, Screen.height - sp.y), reticle);
+                    else
                     GUI.DrawTexture(new Rect(sp.x - reticle.HotX * scale, Screen.height - sp.y - reticle.HotY * scale,
                                              reticle.Texture.width * scale, reticle.Texture.height * scale), reticle.Texture);
+                }
             }
 
             DrawCommandMenu();
@@ -477,6 +491,11 @@ namespace MW2
             var p = cam.WorldToScreenPoint(centreWorld);
             var centre = new Vector2(p.x, Screen.height - p.y);
             bool onScreen = p.z > 0 && centre.x >= 0 && centre.x <= Screen.width && centre.y >= 0 && centre.y <= Screen.height;
+            if (FlightHudEnabled)
+            {
+                DrawFlightTargetCue(centre, p.z, radius, cam, side, _bracketShrink);
+                return;
+            }
             if (!onScreen)
             {
                 // Clip the direction from the screen centre to the screen border (behind the camera it is mirrored).
@@ -552,6 +571,7 @@ namespace MW2
         /// </summary>
         void DrawDamage(int g)
         {
+            if (FlightHudEnabled && _holoSelf != null) { DrawFlightHologram(GaugeRect(g), _holoSelf); return; }
             if (WirePixels == null || WireRegions == null || WireWidth <= 0 || WireHeight <= 0) return;
             if (_wire == null)
             {
@@ -613,11 +633,24 @@ namespace MW2
             // GUI y runs down, GL pixel y runs up.
             void Line(Vector2 a, Vector2 b, Color c)
             {
+                if (FlightHudEnabled && FlightStyle.Glow > 0)
+                {
+                    var halo = c; halo.a *= FlightStyle.Glow * .2f;
+                    GL.Color(halo);
+                    var normal = new Vector2(-(b - a).y, (b - a).x).normalized;
+                    for (int offset = -3; offset <= 3; offset++)
+                    {
+                        if (offset == 0) continue;
+                        var shift = normal * offset * Mathf.Max(1, FlightScale);
+                        GL.Vertex3(a.x + shift.x, Screen.height - a.y - shift.y, 0);
+                        GL.Vertex3(b.x + shift.x, Screen.height - b.y - shift.y, 0);
+                    }
+                }
                 GL.Color(c);
                 GL.Vertex3(a.x, Screen.height - a.y, 0);
                 GL.Vertex3(b.x, Screen.height - b.y, 0);
             }
-            var circle = Pal(2);
+            var circle = FlightHudEnabled ? new Color(FlightStyle.Red, FlightStyle.Green, FlightStyle.Blue, .7f) : Pal(2);
             const int segments = 64;
             for (int k = 0; k < segments; k++)
             {
@@ -632,7 +665,7 @@ namespace MW2
             foreach (float a in new[] { twist - half, twist + half })
             {
                 float rad = a * Mathf.Deg2Rad;
-                Line(centre, centre + new Vector2(Mathf.Sin(rad) * rx, -Mathf.Cos(rad) * ry), Pal(1));
+                Line(centre, centre + new Vector2(Mathf.Sin(rad) * rx, -Mathf.Cos(rad) * ry), FlightHudEnabled ? new Color(FlightStyle.Red, FlightStyle.Green, FlightStyle.Blue, .35f) : Pal(1));
             }
             GL.End();
             GL.PopMatrix();
@@ -707,7 +740,9 @@ namespace MW2
             // Range text: half the range in km (m below 1 km), 0x10050909, at the configuration's point.
             float halfRange = RadarRange / 2f;
             string range = halfRange < 100000f ? $"R: {halfRange / 100f:0.0}m" : $"R: {halfRange / 100000f:0.0}km";
-            DrawText(range, r.position + Vector2.Scale(RadarTextPoint, r.size), 0x0e);
+            if (FlightHudEnabled)
+                FlightLabel(new Rect(r.x + 8 * FlightScale, r.y - 22 * FlightScale, r.width - 16 * FlightScale, 20 * FlightScale), "RANGE  " + (halfRange / 100000f).ToString("0.0") + " KM", 12);
+            else DrawText(range, r.position + Vector2.Scale(RadarTextPoint, r.size), 0x0e);
         }
 
         /// <summary>
@@ -733,7 +768,7 @@ namespace MW2
             if (window && g == 17 && TargetSensorHidden()) return; // 0x1006606e, gauge +6 and DAT_100b18b8
             var r = GaugeRect(g);
             var old = GUI.color;
-            GUI.color = window ? Pal(0) : Color.clear;
+            GUI.color = window && !FlightHudEnabled ? Pal(0) : Color.clear;
             GUI.DrawTexture(r, Texture2D.whiteTexture);
             GUI.color = old;
 
@@ -747,7 +782,11 @@ namespace MW2
 
             if (target != null)
             {
-                if (window && _targetTexture != null) GUI.DrawTexture(r, _targetTexture);
+                if (window)
+                {
+                    if (FlightHudEnabled) DrawFlightHologram(r, _holoTarget);
+                    else if (_targetTexture != null) GUI.DrawTexture(r, _targetTexture);
+                }
                 // 0x10065990: GP +0x110, "Mech" when empty ("Unknown" only with GP flag 0x100 unidentified; no GPS has it).
                 name = string.IsNullOrEmpty(target.DisplayName) ? "Mech" : target.DisplayName;
                 color = target.Side == 0 ? 0x0e : target.Side == 2 ? 6 : 10;
@@ -756,7 +795,11 @@ namespace MW2
             else if (structure != null)
             {
                 // GT +0x14, "Installation" when empty; colour by Gt_Side 0x1002a7dc; the same 3D view as a unit.
-                if (window && _targetTexture != null) GUI.DrawTexture(r, _targetTexture);
+                if (window)
+                {
+                    if (FlightHudEnabled) DrawFlightHologram(r, _holoTarget);
+                    else if (_targetTexture != null) GUI.DrawTexture(r, _targetTexture);
+                }
                 name = string.IsNullOrEmpty(structure.DisplayName) ? "Installation" : structure.DisplayName;
                 color = structure.Side == 0 ? 0x0e : structure.Side == 2 ? 6 : 10;
                 where = structure.transform.position;
@@ -775,7 +818,7 @@ namespace MW2
                 color = visited ? 1 : 2;
                 where = nav.Position;
             }
-            if (window) DrawFrame(r, 8);
+            if (window && !FlightHudEnabled) DrawFrame(r, 8);
 
             // Gauge 18 (Hud_DrawTargetText) is not one of the seven windows and stays on.
             if (name == null || !text) return;
@@ -783,12 +826,22 @@ namespace MW2
             object current = target != null ? target : structure != null ? (object)structure : null;
             if (_inspectMessage != null && (current != _inspectTarget || Time.time >= _inspectUntil)) _inspectMessage = null;
             if (_inspectMessage != null) name = _inspectMessage;
-            var at = new Vector2(Layout.Rects[18].x * Sx, Layout.Rects[18].y * Sy);
-            DrawText(name, at, color);
+            var at = GaugeRect(18).position;
+            if (!FlightHudEnabled) DrawText(name, at, color);
             // The distance is +0xc4 (the 3D distance of Vector_ToSpherical 0x10067cff) in units / 100.
             long metres = (long)Vector3.Distance(transform.position, where);
             string distance = metres <= 1000 ? $"{metres,3}m" : $"{metres / 1000f:0.00}k";
-            DrawText(distance, at + new Vector2(0, LineHeight), 0x0e);
+            if (FlightHudEnabled)
+            {
+                var label = GaugeRect(18);
+                FlightFill(label, new Color(.012f, .025f, .03f, .8f));
+                Color identity = color == 10 ? new Color(1, .4f, .32f) : FlightInk;
+                FlightFill(new Rect(label.x, label.y, 2 * FlightScale, label.height), identity);
+                FlightLabel(new Rect(label.x + 8 * FlightScale, label.y, label.width - 16 * FlightScale, label.height * .5f), name.ToUpperInvariant(), 14, identity);
+                FlightLabel(new Rect(label.x + 8 * FlightScale, label.center.y, label.width - 16 * FlightScale, label.height * .5f), "RNG  " + distance, 11);
+                if (target != null && RadarAvailable && !TargetSensorHidden()) DrawFlightTargetIntel(target);
+            }
+            else DrawText(distance, at + new Vector2(0, LineHeight), 0x0e);
         }
 
         string _inspectMessage;
@@ -832,6 +885,7 @@ namespace MW2
             RenderWindowMaps();
             // The target view for the first window in mode 8 (its size), unless DAT_100a0544 = 0.
             _targetViewGauge = WindowWithMode(8, -1);
+            if (FlightHudEnabled) { UpdateFlightHolograms(); return; }
             if (_targetViewGauge < 0 || TargetViewMode == 0 || HudState == 0) return;
             if (_targetViewGauge == 17 && !RadarAvailable) return;
             if (_targetViewGauge == 17 && TargetSensorHidden()) return;
@@ -914,8 +968,11 @@ namespace MW2
             Mw2HitMap hitMap = null;
             if (target != null) target.TryGetComponent(out hitMap);
             var block = new MaterialPropertyBlock();
+            var savedTargetBlocks = new MaterialPropertyBlock[renderers.Length];
             for (int i = 0; i < renderers.Length; i++)
             {
+                savedTargetBlocks[i] = new MaterialPropertyBlock();
+                renderers[i].GetPropertyBlock(savedTargetBlocks[i]);
                 int level = hitMap != null ? hitMap.LevelOf(renderers[i].transform) : 0;
                 int baseColor = level == 0 ? 7 : level < 12 ? 3 : 0x0b;
                 block.SetColor("_Mw2TargetDark", Pal(baseColor - 2));
@@ -927,12 +984,13 @@ namespace MW2
             if (TargetViewMode == 2) _targetCamera.Render();
             else _targetCamera.RenderWithShader(TargetViewShader, "RenderType");
             Shader.SetGlobalFloat("_Mw2Enhanced", 0);
-            for (int i = 0; i < renderers.Length; i++) { renderers[i].gameObject.layer = layers[i]; renderers[i].SetPropertyBlock(null); }
+            for (int i = 0; i < renderers.Length; i++) { renderers[i].gameObject.layer = layers[i]; renderers[i].SetPropertyBlock(savedTargetBlocks[i]); }
             if (lods != null && lod != 0) lods.Show(lod);
         }
 
         void OnDestroy()
         {
+            ReleaseFlightHolograms();
             if (_targetCamera != null) Destroy(_targetCamera.gameObject);
             if (_targetTexture != null) _targetTexture.Release();
             ReleaseWindowViews();

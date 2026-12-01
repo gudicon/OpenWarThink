@@ -52,6 +52,8 @@ namespace MW2
         bool _deathFaded;       // DAT_100ad378
 
         public bool InfraredOn => _infrared;
+        /// <summary>The mission's INIT period (0 dawn .. 3 night, -1 none) the day starts from.</summary>
+        public int StartPeriod => _startPeriod;
         public PaletteFade Fade => _fade;
 
         /// <summary>Adds the component with the palettes of the mission's PALG read from the archive.</summary>

@@ -1,0 +1,8 @@
+{
+  "id": "pilot-progress",
+  "name": "Pilot Progress",
+  "version": "1.1.0",
+  "author": "OpenWarThink",
+  "description": "Hired MechWarriors gain experience from missions and kills and improve their gunnery and piloting. Veterans ask for higher pay.",
+  "api": 1
+}

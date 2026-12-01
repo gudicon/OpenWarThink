@@ -1,0 +1,8 @@
+{
+  "id": "scenario-editor",
+  "name": "Scenario Editor",
+  "version": "2.2",
+  "author": "OpenWarThink",
+  "description": "Make your own scenarios on the maps of the game: place mechs, give groups routes and orders, add triggers, preview at once and export. Adds Mercenary -> Scenario Editor.",
+  "api": 1
+}

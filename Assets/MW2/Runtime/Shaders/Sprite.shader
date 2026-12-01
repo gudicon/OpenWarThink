@@ -37,7 +37,7 @@ Shader "MW2/Sprite"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
             float4 _Color;
-            float _Mw2Modern, _Mw2Emissive, _Mw2Infrared;   // graphics mods only (Mw2Graphics): bright sprite pixels brighter for HDR
+            float _Mw2Modern, _Mw2Emissive;   // graphics mods only (Mw2Graphics): bright sprite pixels brighter for HDR
 
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 e : TEXCOORD2; float2 corner : TEXCOORD3;
                 float2 enhanced : TEXCOORD4; float3 original : TEXCOORD5; };

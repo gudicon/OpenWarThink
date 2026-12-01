@@ -21,6 +21,16 @@ namespace MW2.EditorTools
             UnityEngine.Debug.Log("MW2_PLAYER_BUILD_SUCCEEDED " + output);
         }
 
+        // Rebuild the installed player on request, preserving its Mods and other local files.
+        public static void WindowsInstalled()
+        {
+            string output = Path.GetFullPath("Build/windows");
+            if (!File.Exists(Path.Combine(output, "MW2Mercs.exe")))
+                throw new FileNotFoundException("Installed Windows player is missing", output);
+            Build(BuildTarget.StandaloneWindows64, Path.Combine(output, "MW2Mercs.exe"), "Windows");
+            UnityEngine.Debug.Log("MW2_PLAYER_BUILD_SUCCEEDED " + output);
+        }
+
         // -executeMethod MW2.EditorTools.Mw2PlayerBuild.Mac --mw2-build-output <new directory>
         // A universal (Intel + Apple silicon) Mono app. Built on Windows it is not code-signed: on a Mac run
         // `codesign --force --deep -s - MW2Mercs.app` once (Apple silicon refuses unsigned code).

@@ -280,6 +280,7 @@ namespace MW2
         /// <summary>The window's size in 640x480 pixels (the surface of the original window).</summary>
         (int w, int h) WindowPixels(int g)
         {
+            if (FlightRect(g, out var flight)) return (Mathf.Max(1, Mathf.RoundToInt(flight.width / Px)), Mathf.Max(1, Mathf.RoundToInt(flight.height / Py)));
             var u = Layout.Rects[g];
             return (u.width * 2, (int)(u.height * 2.4f));
         }

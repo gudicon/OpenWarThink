@@ -42,6 +42,11 @@ Work in progress. What works today, with your own copy of the game:
 - MercNet multiplayer over a local network;
 - mods (an addition of the port): weapon looks, mech destruction explosions, picture and modern lighting, mech detail,
   translations and optional fixes, from a `Mods` folder next to the game, with a test range to try them (see [Mods](#mods));
+- a scenario editor (the `scenario-editor` mod): place mechs, vehicles and aircraft on any map of the game, give groups
+  routes and orders, set objectives, triggers and radio messages, then PREVIEW the scenario from the cockpit at once
+  or EXPORT it to Mercenary → Play Scenario;
+- an optional HD interface (the `command-ui` mod) for the shell, with 3D mech previews, and a tactical cockpit HUD
+  (the `flight-hud` mod);
 - Windows (64-bit) and macOS 12+ (Intel and Apple silicon).
 
 The whole story campaign has been played through to its ending by automated pilots
@@ -172,7 +177,13 @@ What a mod can change today:
 - **mech detail** (`graphics/detail.json`): `maxMechDetail` keeps every mech and wreck outside the cockpit at its most
   detailed model at any distance; `opaqueGlass` draws the windshields of mechs solid in one colour;
 - **fixes** (`rules/fixes.json`): `fixInstantShots` makes every shot fly the whole way (in the original every second
-  shot at a target that stands still hits at once).
+  shot at a target that stands still hits at once);
+- **interface** (`shell/modern-ui.json`): an HD layer over the shell screens with live text, panels, 3D mech previews,
+  a backdrop picture, portraits and an interface font of the mod's own;
+- **cockpit HUD** (`hud/flight-hud.json`): a tactical HUD in place of the original's bitmap one;
+- **career** (`career/pilot-progress.json`): wingmen earn experience and promotions;
+- **tools** (`tools/*.json`): a mod can add the port's tools to the Mercenary menu, such as the scenario editor and
+  the MechWarrior Online model loader.
 
 MercNet only lets players join whose active mods match the host's; language mods are not compared. Effect files reload while the game runs.
 
@@ -186,7 +197,7 @@ MercNet only lets players join whose active mods match the host's; language mods
 
 To make looks of your own, use the [Mod Kit](modkit/README.md); [examples/mods](examples/mods/README.md) has
 ready mods (`energy-lasers`, `burn-lasers`, `full-arsenal`, `big-explosions`, `modern-light`, `sharp-picture`,
-`max-mech-detail`, `fix-instant-shots`).
+`max-mech-detail`, `fix-instant-shots`, `scenario-editor`, `command-ui`, `flight-hud`, `pilot-progress`, `mwo-mechs`).
 
 ## What is not in this repository
 

@@ -13,21 +13,25 @@ namespace MW2
     public sealed class Mw2ModWeaponView : IWeaponView
     {
         /// <summary>
-        /// Where a shot left, kept on the part that fired it: the weapon mount whose node is at the muzzle point (else the
-        /// unit itself), so a beam drawn from the muzzle stays on the arm as it turns.
+        /// Where a shot left, kept on the part that fired it: the muzzle of a replacement model (Mw2MwoMech) or the weapon
+        /// mount whose node is at the muzzle point (else the unit itself), so a beam drawn from the muzzle stays on the arm
+        /// as it turns.
         /// </summary>
         public sealed class Muzzle
         {
             readonly Transform _node;
             readonly Vector3 _local, _world;
+            readonly Mw2MechCombat _owner;
 
             public Muzzle(Mw2MechCombat owner, Vector3 point)
             {
                 _world = point;
+                _owner = owner;
                 if (owner == null) return;
                 Transform best = null;
                 float nearest = 0.05f * 0.05f;
-                if (owner.TryGetComponent<Mw2WeaponMounts>(out var mounts))
+                if (owner.TryGetComponent<Mw2MwoMech>(out var model)) best = model.MuzzleAt(point, 0.05f);
+                if (best == null && owner.TryGetComponent<Mw2WeaponMounts>(out var mounts))
                     foreach (var s in mounts.Sections)
                     {
                         if (s == null) continue;
@@ -39,6 +43,19 @@ namespace MW2
             }
 
             public Vector3 Position => _node != null ? _node.TransformPoint(_local) : _world;
+
+            /// <summary>A point in the space of the firing part (<see cref="At"/> gives it back as it moves).</summary>
+            public Vector3 Local(Vector3 world) => _node != null ? _node.InverseTransformPoint(world) : world;
+            public Vector3 At(Vector3 local) => _node != null ? _node.TransformPoint(local) : local;
+
+            /// <summary>The point the firing unit's weapons converge on now (Mw2MechCombat.AimPoint), if it still stands.</summary>
+            public bool Aim(out Vector3 point)
+            {
+                point = default;
+                if (_owner == null || _owner.Destroyed) return false;
+                point = _owner.AimPoint();
+                return true;
+            }
         }
 
         public bool Fired(WeaponDef def, Mw2MechCombat owner, Vector3 muzzle, Vector3 direction)

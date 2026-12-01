@@ -35,6 +35,16 @@ namespace MW2.Shell
         static int _cheat;                                              // DAT_100d8664
         static byte[] _remap11, _largeRemap;
 
+        // Read-only view for the COMMAND layout.
+        internal static bool PresentationOpen => _regions != null;
+        internal static bool PresentationCanLaunch => _canLaunch;
+        internal static bool PresentationTwoPages => _page1 != null;
+        internal static bool PresentationSecondPage => _second;
+        internal static bool PresentationNews => _news != null && !_news.Has(ShellAnim.Hidden);
+        /// <summary>The shown picture of the step or the running news animation (its rectangle on the 640 x 480 picture).</summary>
+        internal static ShellAnim PresentationVisual =>
+            _news != null && !_news.Has(ShellAnim.Hidden) ? _news : _picture != null && !_picture.Has(ShellAnim.Hidden) ? _picture : null;
+
         public static void Open(Mw2Shell s)
         {
             _s = s;

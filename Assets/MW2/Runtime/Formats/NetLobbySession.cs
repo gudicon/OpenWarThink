@@ -33,10 +33,17 @@ namespace MW2.Formats
 
         public static string Mek(string code, int variant) => $"{code}{variant:00}STD";
 
+        /// <summary>
+        /// The resource name of a model: the table holds up to nine characters ("highlande", "vindicato"), the archive and
+        /// the 8-character model field of a STAR unit (+0x24) only the first eight (BWD HIGHLAND, VINDICAT).
+        /// </summary>
+        public static string Model8(string model) => model != null && model.Length > 8 ? model.Substring(0, 8) : model;
+
+        /// <summary>The entry of a model, by its full name or the 8-character resource name.</summary>
         public int Find(string model)
         {
             for (int i = 0; i < Items.Count; i++)
-                if (string.Equals(Items[i].Model, model, StringComparison.OrdinalIgnoreCase)) return i;
+                if (string.Equals(Model8(Items[i].Model), Model8(model), StringComparison.OrdinalIgnoreCase)) return i;
             return -1;
         }
 

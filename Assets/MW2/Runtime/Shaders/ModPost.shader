@@ -55,7 +55,7 @@ Shader "MW2/ModPost"
             float3 v = q - p;
             float len2 = dot(v, v);
             float range = saturate(1 - len2 / (radius * radius));
-            occ += max(0, dot(v, n) - 0.02 * p.z) * rsqrt(len2 + 1e-4) * range;
+            occ += max(0, dot(v, n) - (0.015 + 0.0005 * p.z)) * rsqrt(len2 + 1e-4) * range;
         }
         float far = saturate(1 - p.z / (radius * 25));
         return 1 - _Extra.z * saturate(occ / 16 * 2) * far;
@@ -222,7 +222,8 @@ Shader "MW2/ModPost"
     fixed4 FragFinal(v2f_img i) : SV_Target
     {
         float3 c = tex2D(_MainTex, i.uv).rgb;
-        float occlusion = _Extra.z > 0 ? Occlusion(i.uv) : 1;
+        bool cockpit = _Mw2ViewParams.w > .5 && tex2D(_Mw2ViewSurface, i.uv).w < -.5;
+        float occlusion = !cockpit && _Extra.z > 0 ? Occlusion(i.uv) : 1;
         if (_Extra.x > 0)
         {
             float2 t = _MainTex_TexelSize.xy;
@@ -231,9 +232,9 @@ Shader "MW2/ModPost"
             c = max(c + (c - around) * _Extra.x, 0);
         }
         c *= occlusion;
-        if (_Contact.w > 0) c *= ContactShadow(i.uv);
-        if (_Ssr.x > 0) c = Reflect(i.uv, c);
-        if (_Rays.z > 0) c += Rays(i.uv);
+        if (!cockpit && _Contact.w > 0) c *= ContactShadow(i.uv);
+        if (!cockpit && _Ssr.x > 0) c = Reflect(i.uv, c);
+        if (!cockpit && _Rays.z > 0) c += Rays(i.uv);
         if (_Bloom.z > 0) c += tex2D(_BloomTex, i.uv).rgb * _Bloom.z;
         c = Tonemap(c);
         c *= _Grade.x;

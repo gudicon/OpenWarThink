@@ -12,6 +12,10 @@ namespace MW2.Shell
     /// </summary>
     public sealed class Mw2LaunchScreen : MonoBehaviour
     {
+        /// <summary>The building's share done (0..1) and what it does now (Mw2MissionBuilder.BuildSteps), and the
+        /// mission's label; the COMMAND interface shows them (port addition), the original display has no text.</summary>
+        public float Progress;
+        public string Stage = "", Title = "", Subtitle = "";
         Texture2D _background;
         Texture2D[] _heartbeat;
         float _started;
@@ -72,6 +76,11 @@ namespace MW2.Shell
         {
             if (Event.current.type != EventType.Repaint) return;
             if (!_painted) { _painted = true; Debug.Log("MW2 launch display: first repaint"); }
+            if (ShellModernUI.Enabled)
+            {
+                ShellModernUI.DrawLoading(Title, Subtitle, Stage, Progress, Time.realtimeSinceStartup - _started);
+                return;
+            }
             int oldDepth = GUI.depth;
             Color oldColor = GUI.color;
             GUI.depth = -1000;

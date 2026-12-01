@@ -50,9 +50,11 @@ namespace MW2
 
         /// <summary>The mission's texture keys and the CEL names they show (Mw2TextureBank.KeyNames), for the surface
         /// classes of unit parts ("unitParts").</summary>
-        public static void SetMissionTextures(Dictionary<int, string> names)
+        public static void SetMissionTextures(Dictionary<int, string> names, Dictionary<int, Color> paintTints = null, Dictionary<int, Color[]> paintMacros = null)
         {
             s_missionTextures = names;
+            Mw2MechTextures.SetPaintTints(paintTints);
+            Mw2MechTextures.SetPaintMacros(paintMacros);
             SetParts(Current);
         }
 
@@ -128,8 +130,13 @@ namespace MW2
             Shader.SetGlobalVector(ModernCockpitId, q.Cockpit is GraphicsQuality.Surface c
                 ? new Vector4(c.Metallic, c.Roughness, c.Albedo, 1 + q.CockpitLight) : Vector4.zero);   // w - 1 = "light"
             SetParts(q);
+            Mw2MechTextures.Apply();
+            Mw2Remaster.Apply();
+            Mw2MapPbr.Apply();
+            Mw2VolumetricClouds.Apply(); // independent optional mod; does not require modern lighting
             Shader.SetGlobalVector(ModernParamsId, new Vector4(q.Sun, q.Sky, q.Bounce, q.Reflections));
             Shader.SetGlobalVector(ModernLightsId, new Vector4(q.LightsIntensity, q.LightsRange, q.Fill, 0));
+            Shader.SetGlobalVector("_Mw2RemasterLighting", new Vector4(q.AmbientLift, q.ShadowSoftness, q.LinearMaterials ? 1 : 0, 0));
             Shader.SetGlobalFloat(EmissiveId, q.Emissive);
 
             if (!q.IsOriginal)
@@ -172,7 +179,7 @@ namespace MW2
             cam.allowHDR = true;
         }
 
-        static void SetSurface(int id, GraphicsQuality.Surface s) => Shader.SetGlobalVector(id, new Vector4(s.Metallic, s.Roughness, s.Albedo, 0));
+        static void SetSurface(int id, GraphicsQuality.Surface s) => Shader.SetGlobalVector(id, new Vector4(s.Metallic, s.Roughness, s.Albedo, 1));
 
         /// <summary>
         /// The lighting of GraphicsQuality (Mw2Modern.cginc), every frame: the shaders' switch and the fade level of the live
@@ -182,13 +189,14 @@ namespace MW2
         static void Lighting(Mw2Atmosphere atmosphere, Camera cam)
         {
             var q = Current;
-            bool on = q.Lighting && atmosphere != null;
+            bool on = q.Lighting && atmosphere != null && Shader.GetGlobalFloat("_Mw2Infrared") < .5f;
             Shader.SetGlobalFloat(ModernId, on ? 1f : 0f);
             var fade = Mw2PaletteFade.Instance;
             Shader.SetGlobalVector(ModernFadeId, new Vector4(fade != null ? fade.FadeLevel : 1f, 0, 0, 0));
+            Shader.SetGlobalFloat("_Mw2MechPaintFade", fade != null ? fade.FadeLevel : 1f);
             bool shadows = on && q.Shadows > 0f && Mw2GraphicsDepth.SunVector(atmosphere, out _);
             Shader.SetGlobalFloat(HideUnitShadowsId, shadows ? 1f : 0f);
-            if (on) Mw2GraphicsDepth.Ensure();
+            if (on) { Shader.SetGlobalColor("_Mw2RemasterSkyTint", atmosphere.SkyColor); Mw2GraphicsDepth.Ensure(); }
         }
     }
 
@@ -214,6 +222,7 @@ namespace MW2
 
         void OnRenderImage(RenderTexture src, RenderTexture dst)
         {
+            if (Shader.GetGlobalFloat("_Mw2Infrared") > .5f) { Graphics.Blit(src, dst); return; }
             var q = Mw2Graphics.Current;
             if (_material == null)
             {
@@ -227,7 +236,15 @@ namespace MW2
             bool view = Shader.GetGlobalVector("_Mw2ViewParams").w > 0.5f;
             bool occlusion = q.NeedsOcclusion && view;
             _material.SetVector(SsrId, new Vector4(q.NeedsSsr && view ? q.SsrIntensity : 0f, q.SsrDistance, q.SsrThickness, 0));
-            _material.SetVector(HdrId, new Vector4(q.Hdr ? q.Exposure : 1f, q.Hdr ? q.Tonemapping : 0, 0, 0));
+            float exposure = q.Exposure;
+            if (q.AutoExposure && Mw2Atmosphere.Instance != null)
+            {
+                var a = Mw2Atmosphere.Instance;
+                float energy = ((Color)a.Ambient).grayscale + ((Color)a.LightA.Color).grayscale * .65f + ((Color)a.LightB.Color).grayscale * .25f;
+                // Bounded mission adaptation, independent of muzzle flashes and gameplay clocks.
+                exposure *= Mathf.Clamp(Mathf.Sqrt(.6f / Mathf.Max(energy, .015f)), .85f, q.MaxExposure);
+            }
+            _material.SetVector(HdrId, new Vector4(q.Hdr ? exposure : 1f, q.Hdr ? q.Tonemapping : 0, 0, 0));
             _material.SetVector(RaysId, Vector4.zero);
             _material.SetVector(ContactId, Vector4.zero);
             if (q.NeedsContact && view && Mw2Atmosphere.Instance != null && Mw2GraphicsDepth.SunVector(Mw2Atmosphere.Instance, out var sun))

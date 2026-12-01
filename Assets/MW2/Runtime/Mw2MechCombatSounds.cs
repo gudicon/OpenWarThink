@@ -42,6 +42,9 @@ namespace MW2
 
         /// <summary>Mech state +0xdd4 for the HUD (0x100176cb): 0 starting, 1 powering up, 2 running, 3 shut down, 4 destroyed, 7 self-destruct.</summary>
         public int PowerState => Destroyed ? (Ejected ? 5 : 4) : _toneState < 0 ? 0 : _toneState;
+        int _hudStartupBegin, _hudStartupDuration;
+        public float HudStartupProgress => PowerState == 2 ? 1f : PowerState == 1 && _hudStartupDuration > 0
+            ? Mathf.Clamp01((_now - _hudStartupBegin) / (float)_hudStartupDuration) : 0f;
 
         /// <summary>Mech_Eject 0x10037fd6: the player's manual ejection (command 0x52).
         /// PLNT +0x30 decides whether state 5 and MECBEJXX are allowed; Mech_Destroy 0x10035ef6
@@ -109,6 +112,8 @@ namespace MW2
         void BeginPowerUp(int now)
         {
             _heatStamp = MechPowerTiming.Deadline(now, Random.Range(0, MechPowerTiming.RandomWindow));
+            _hudStartupBegin = now;
+            _hudStartupDuration = _heatStamp - now;
             _toneState = 1;
             var audio = Mw2Audio.Instance;
             // GP table 0x1008f3e0: types 3 (targets, 0x10058b17) and 7 (0x1001d130 family) have their own update

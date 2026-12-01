@@ -57,7 +57,8 @@ namespace MW2.Shell
         public static bool BeforeNewCareer;
 
         /// <summary>Where a slot is written: the user-data folder.</summary>
-        public static string WritePath(int n) => Path.Combine(Application.persistentDataPath, $"mersave{n}.sav");
+        internal static string CheckSaveFolder;
+        public static string WritePath(int n) => Path.Combine(CheckSaveFolder ?? Application.persistentDataPath, $"mersave{n}.sav");
 
         /// <summary>Where a slot is read: the user-data folder, else the game folder (fopen "rb" of the original).</summary>
         public static string ReadPath(Mw2Shell s, int n)
@@ -70,6 +71,23 @@ namespace MW2.Shell
 
         static bool LoadOnly(Mw2Shell s) =>
             _from == 0xc02b || _from == 0xc029 || _from == 0xc031 || _from == 0xc02f && s.Career.Mode == 2;
+
+        public static int SelectedSlot => _selected;
+        public static string SlotName(int n) => _slots[n]?.Name ?? "";
+        public static bool SlotExists(int n) => _slots[n]?.Exists == true;
+        public static bool CanSave => _s != null && !LoadOnly(_s);
+        public static bool CanLoad => _s != null && _s.Career.Data[0x239a] == 0 && !BeforeNewCareer;
+
+        public static void SetSlotName(string value)
+        {
+            if (_selected < 0 || !CanSave) return;
+            var name = new System.Text.StringBuilder();
+            foreach (char ch in value ?? "")
+                if (ch > 31 && ch < 128 && ch != '~' && name.Length < 28 && _s.Font6.Width(name.ToString() + ch + "_") < 240)
+                    name.Append(char.ToUpperInvariant(ch));
+            _slots[_selected].Name = name.ToString();
+            DrawSlot(_selected, _bright);
+        }
 
         public static void Open(Mw2Shell s, uint from)
         {
@@ -247,7 +265,7 @@ namespace MW2.Shell
                             if (previous >= 0) DrawSlot(previous, _normal);
                             _selected = spot;
                             DrawSlot(spot, _bright);
-                            if (previous == spot && !LoadOnly(s)) StartEdit();
+                            if (previous == spot && !LoadOnly(s) && !ShellModernUI.Enabled) StartEdit();
                             break;
                         case 10:
                             _loadButton.SetFrame(1);
@@ -297,14 +315,18 @@ namespace MW2.Shell
         {
             var s = _s;
             byte[] bytes;
-            try { bytes = File.ReadAllBytes(ReadPath(s, _selected)); }
+            try
+            {
+                bytes = File.ReadAllBytes(ReadPath(s, _selected));
+                s.Career = Read(s, bytes);
+            }
             catch (Exception error)
             {
                 Debug.LogWarning("MW2 load: " + error.Message);
                 _loadButton.SetFrame(0);
+                s.Dialog("Error Loading Game#Ok", null);
                 return;
             }
-            s.Career = Read(s, bytes);
             if (s.Career.Mode != 2) s.Menu.Enable(ShellMenu.Retire, true);
             s.Career.Data[0x239b] = 0;
             s.Career.Data[0x239a] = 0;
@@ -317,18 +339,24 @@ namespace MW2.Shell
             var s = _s;
             var c = s.Career;
             var slot = _slots[_selected];
-            slot.Exists = true;
+            bool started = c.Started;
+            string previousName = c.SaveName;
             c.SaveName = slot.Name;
             try
             {
-                Directory.CreateDirectory(Application.persistentDataPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(WritePath(_selected)));
                 File.WriteAllBytes(WritePath(_selected), c.SaveGame(s.SalvageFile));
+                slot.Exists = true;
                 c.Started = false;
                 s.BlockUntilEnd(_saved);
             }
-            catch (IOException error)
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
             {
+                c.Started = started;
+                c.SaveName = previousName;
+                _saveButton.SetFrame(0);
                 s.Dialog($"Error Saving Game: {error.HResult & 0xffff}#Ok", null);
+                return;
             }
             slot.Month = c.Month;
             slot.Year = c.Year;

@@ -14,6 +14,28 @@ namespace MW2.Shell
     public sealed class ShellSurface
     {
         public const int Width = 640, Height = 480;
+        // Semantic display records let a presentation mod draw at the actual display resolution.
+        // The original indexed buffers remain authoritative for gameplay and the classic presentation.
+        public sealed class DisplayText
+        {
+            public int X, Y, W, H; public string Text; public byte Ink;
+            /// <summary>A line a presentation joined from letters drawn one by one.</summary>
+            public bool Joined;
+        }
+        public readonly List<DisplayText> DisplayTexts = new List<DisplayText>();
+        public readonly List<ShellRegions> DisplayRegions = new List<ShellRegions>();
+        readonly List<DisplayText> _displayBack = new List<DisplayText>();
+        bool _recordingString;
+        void EraseDisplay(int x, int y, int w, int h)
+        {
+            DisplayTexts.RemoveAll(t => t.X < x + w && t.X + t.W > x && t.Y < y + h && t.Y + t.H > y);
+        }
+        void RecordDisplay(ShellFont font, int x, int y, string text, int w, byte[] remap)
+        {
+            DisplayTexts.RemoveAll(t => t.X == x && t.Y == y);
+            if (w > 0 && !string.IsNullOrWhiteSpace(text)) DisplayTexts.Add(new DisplayText
+                { X = x, Y = y, W = w, H = font.Height, Text = text, Ink = remap == null ? (byte)1 : remap[1] });
+        }
         public readonly byte[] Front = new byte[Width * Height];
         public readonly byte[] Back = new byte[Width * Height];
         public readonly byte[] Palette6 = new byte[768];
@@ -70,6 +92,7 @@ namespace MW2.Shell
         /// </summary>
         public void LoadBackground(ShellPcx pcx)
         {
+            DisplayTexts.Clear(); _displayBack.Clear();
             bool same = true;
             for (int i = 0; i < 768; i++) if (pcx.Palette6[i] != Palette6[i]) { same = false; break; }
             if (!same)
@@ -85,6 +108,7 @@ namespace MW2.Shell
         /// <summary>FUN_10078507 0x10078507: a PCX straight to the front buffer, palette included (a full-screen picture).</summary>
         public void ShowPicture(ShellPcx pcx)
         {
+            DisplayTexts.Clear();
             Buffer.BlockCopy(pcx.Palette6, 0, Palette6, 0, 768);
             CopyPcx(pcx, Front);
             MarkAll();
@@ -98,12 +122,15 @@ namespace MW2.Shell
         }
 
         /// <summary>FUN_100784b1 / FUN_100784dc: whole-buffer copies front to background and back.</summary>
-        public void FrontToBack() => Buffer.BlockCopy(Front, 0, Back, 0, Front.Length);
-        public void BackToFront() { Buffer.BlockCopy(Back, 0, Front, 0, Front.Length); MarkAll(); }
+        public void FrontToBack() { Buffer.BlockCopy(Front, 0, Back, 0, Front.Length); _displayBack.Clear(); _displayBack.AddRange(DisplayTexts); }
+        public void BackToFront() { Buffer.BlockCopy(Back, 0, Front, 0, Front.Length); DisplayTexts.Clear(); DisplayTexts.AddRange(_displayBack); MarkAll(); }
 
         /// <summary>FUN_1007840f 0x1007840f: restore x, y, w, h of the front buffer from the background.</summary>
         public void Restore(int x, int y, int w, int h)
         {
+            EraseDisplay(x, y, w, h);
+            foreach (var t in _displayBack)
+                if (t.X < x + w && t.X + t.W > x && t.Y < y + h && t.Y + t.H > y && !DisplayTexts.Contains(t)) DisplayTexts.Add(t);
             Blit(Back, Width, x, y, w, h, Front, x, y, RestoreKey);
             Mark(x, y, w, h);
         }
@@ -168,6 +195,7 @@ namespace MW2.Shell
         public int DrawChar(ShellFont font, int x, int y, char ch, byte[] remap)
         {
             int w = font.Width(ch);
+            if (!_recordingString) RecordDisplay(font, x, y, ch.ToString(), w, remap);
             if (InDrawListPass && !Touches(x, y, w, font.Height)) return w;
             remap ??= DefaultRemap;
             for (int r = 0; r < font.Height; r++)
@@ -195,11 +223,14 @@ namespace MW2.Shell
         {
             if (string.IsNullOrEmpty(s)) return 0;
             int total = font.RawWidth(s);
+            RecordDisplay(font, x, y, s, total, remap);
             if (total == 0 || (InDrawListPass && !Touches(x, y, total, font.Height))) return total;
             bool saved = InDrawListPass;
             InDrawListPass = false;
             int px = x;
+            _recordingString = true;
             foreach (char c in s) px += DrawChar(font, px, y, c, remap);
+            _recordingString = false;
             InDrawListPass = saved;
             return total;
         }
@@ -207,6 +238,7 @@ namespace MW2.Shell
         /// <summary>FUN_1007810a 0x1007810a via FUN_1007be65: fill the inclusive rectangle with a colour.</summary>
         public void Fill(int x0, int y0, int x1, int y1, byte color)
         {
+            if (x1 - x0 > 2 && y1 - y0 > 2) EraseDisplay(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
             for (int y = Math.Max(0, y0); y <= Math.Min(Height - 1, y1); y++)
                 for (int x = Math.Max(0, x0); x <= Math.Min(Width - 1, x1); x++)
                     Front[y * Width + x] = color;

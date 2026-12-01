@@ -12,7 +12,7 @@ namespace MW2.Shell
     /// <summary>
     /// MercNet, the lobby of netshell.dll: NetShellMain2 0x1002c550. Callsign and connection, room list (games.c), ready room, options
     /// and mission (hostopts.c), 'Mech (mechs.c), launch (network.c, shellsim.c) and scores (FUN_1001ad60). Adaptation: drawn with Unity's
-    /// IMGUI with the original texts, not the NET* screens of MW2.PRJ; only the TCP/IP connection exists. Start: --mw2-net [--mw2-net-test].
+    /// IMGUI with the original texts in the look of the shell's Options screens, not the NET* screens of MW2.PRJ; only the TCP/IP connection exists. Start: --mw2-net [--mw2-net-test].
     /// </summary>
     public sealed class Mw2NetShell : MonoBehaviour
     {
@@ -131,6 +131,8 @@ namespace MW2.Shell
         {
             Close();
             _prj?.Dispose();
+            if (_black != null) Destroy(_black);
+            if (_line != null) Destroy(_line);
         }
 
         void Update()
@@ -262,86 +264,192 @@ namespace MW2.Shell
 
         static string T(string text) => Mw2Lang.Tr(text);
 
+        // ---- look: as the shell's Options screens (ControlsScreen, ModsScreen, FolderScreen) ----
+        // Black, a red title with a dark shadow, grey text, white options that turn red under the mouse, fields with a grey
+        // underline. Drawn in the 4:3 picture of the shell, with the font size taken from its height.
+
+        static readonly Color White = new Color32(236, 236, 236, 255), Red = new Color32(230, 32, 32, 255),
+            Grey = new Color32(140, 140, 140, 255), TitleShadow = new Color32(90, 0, 0, 255);
+        GUIStyle _title, _titleShadow, _grey, _greyWrap, _white, _redWrap, _option, _optionGrey, _field;
+        int _fontSize;
+        float _areaWidth;
+        Texture2D _black, _line;
+
+        static Texture2D Solid(Texture2D t, Color c)
+        {
+            if (t != null) return t;
+            t = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+            t.SetPixel(0, 0, c);
+            t.Apply();
+            return t;
+        }
+
+        void Styles(float pictureHeight)
+        {
+            int size = Mathf.Clamp(Mathf.RoundToInt(pictureHeight / 42f), 12, 30);
+            if (_title != null && size == _fontSize) return;
+            _fontSize = size;
+            _black = Solid(_black, Color.black);
+            _line = Solid(_line, Grey);
+            GUIStyle Text(Color c, int fontSize, FontStyle style = FontStyle.Normal) => new GUIStyle(GUI.skin.label)
+            {
+                fontSize = fontSize, fontStyle = style, normal = { textColor = c, background = null },
+                hover = { textColor = c }, active = { textColor = c }, padding = new RectOffset(0, 0, 1, 1),
+                margin = new RectOffset(0, 0, 0, 0), wordWrap = false
+            };
+            _title = Text(Red, size * 2, FontStyle.Bold);
+            _title.alignment = TextAnchor.MiddleCenter;
+            _titleShadow = new GUIStyle(_title) { normal = { textColor = TitleShadow } };
+            _grey = Text(Grey, size);
+            _greyWrap = new GUIStyle(_grey) { wordWrap = true };
+            _white = Text(White, size, FontStyle.Bold);
+            _redWrap = Text(Red, size);
+            _redWrap.wordWrap = true;
+            _option = Text(White, size);
+            _option.hover.textColor = Red;
+            _option.active.textColor = Red;
+            _option.margin = new RectOffset(0, size * 2, 0, 0);
+            _optionGrey = new GUIStyle(_option) { normal = { textColor = Grey } };
+            _field = new GUIStyle(GUI.skin.textField)
+            {
+                fontSize = size, border = new RectOffset(0, 0, 0, 0), padding = new RectOffset(2, 2, 2, 3),
+                margin = new RectOffset(0, size, 0, 0), clipping = TextClipping.Clip,
+            };
+            foreach (var st in new[] { _field.normal, _field.hover, _field.focused, _field.active,
+                         _field.onNormal, _field.onHover, _field.onFocused, _field.onActive })
+            {
+                st.background = _black;
+                st.textColor = White;
+            }
+            _field.focused.textColor = Red;
+        }
+
+        bool Option(string text, GUIStyle style = null) => GUILayout.Button(text, style ?? _option, GUILayout.ExpandWidth(false));
+
+        void Title(string text)
+        {
+            var r = GUILayoutUtility.GetRect(new GUIContent(text), _title, GUILayout.ExpandWidth(true));
+            float shadow = Mathf.Max(2f, _fontSize / 8f);
+            GUI.Label(new Rect(r.x + shadow, r.y + shadow, r.width, r.height), text, _titleShadow);
+            GUI.Label(r, text, _title);
+            GUILayout.Space(_fontSize * 0.5f);
+        }
+
+        string Field(string value, int maxLength, float width)
+        {
+            var w = GUILayout.Width(width);
+            value = maxLength > 0 ? GUILayout.TextField(value ?? "", maxLength, _field, w) : GUILayout.TextField(value ?? "", _field, w);
+            var r = GUILayoutUtility.GetLastRect();
+            if (Event.current.type == EventType.Repaint) GUI.DrawTexture(new Rect(r.x, r.yMax, r.width, 1), _line);
+            return value;
+        }
+
+        void Status()
+        {
+            if (!string.IsNullOrEmpty(_status)) GUILayout.Label(T(_status), _redWrap);
+        }
+
+        void Gap(float lines = 0.5f) => GUILayout.Space(_fontSize * lines);
+
         void OnGUI()
         {
             if (_screen == Screen.Battle) return;
-            // Scores are a separate netshell page, not an overlay on the cockpit.
-            if (_screen == Screen.Scores)
-                GUI.DrawTexture(new Rect(0, 0, UnityEngine.Screen.width, UnityEngine.Screen.height), Texture2D.blackTexture);
-            float scale = Mathf.Min(Screen_Width / 640f, Screen_Height / 480f);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
-            GUILayout.BeginArea(new Rect(16, 16, 608, 448));
+            float sw = UnityEngine.Screen.width, sh = UnityEngine.Screen.height;
+            float h = Mathf.Min(sh, sw * 0.75f), w = h / 0.75f;
+            var picture = new Rect((sw - w) * 0.5f, (sh - h) * 0.5f, w, h);
+            Styles(picture.height);
+            GUI.matrix = Matrix4x4.identity;
+            GUI.color = Color.white;
+            // Scores are a separate netshell page, not an overlay on the cockpit; every page is drawn on black.
+            if (Event.current.type == EventType.Repaint) GUI.DrawTexture(new Rect(0, 0, sw, sh), _black);
+            var area = new Rect(picture.x + picture.width * 0.03f, picture.y + picture.height * 0.02f,
+                                picture.width * 0.94f, picture.height * 0.96f);
+            _areaWidth = area.width;
+            GUILayout.BeginArea(area);
             switch (_screen)
             {
                 case Screen.Crosslink: DrawCrosslink(); break;
                 case Screen.Rooms: DrawRooms(); break;
                 case Screen.Ready: DrawReady(); break;
-                case Screen.Loading: GUILayout.Label(T("Waiting for remote players...")); break;
+                case Screen.Loading:
+                    Title("MERCNET");
+                    GUILayout.Label(T("Waiting for remote players..."), _white);
+                    break;
                 case Screen.Scores: DrawScores(); break;
             }
             GUILayout.EndArea();
         }
 
-        static float Screen_Width => UnityEngine.Screen.width;
-        static float Screen_Height => UnityEngine.Screen.height;
-
         void DrawCrosslink()
         {
-            GUILayout.Label(T(" Establish System Crosslink"));
-            GUILayout.Label(T(" Enter Your Callsign"));
-            _callsign = GUILayout.TextField(_callsign, 0x14);
-            if (GUILayout.Button(T("Select")))
+            Title(T(" Establish System Crosslink").Trim());
+            GUILayout.Label(T(" Enter Your Callsign").Trim(), _white);
+            _callsign = Field(_callsign, 0x14, _areaWidth * 0.5f);
+            Gap();
+            if (Option(T("Select")))
             {
                 // FUN_10003ca0.
                 if (string.IsNullOrWhiteSpace(_callsign)) _status = "You must enter a callsign!";
                 else { _status = ""; _screen = Screen.Rooms; }
             }
-            GUILayout.Label(T(_status));
+            Gap();
+            Status();
         }
 
         void DrawRooms()
         {
-            GUILayout.Label(T("Pilot's Lounge"));
-            GUILayout.Label(T(_status));
-            GUILayout.Label(T("This is the server's IP address field."));
-            _address = GUILayout.TextField(_address);
-            GUILayout.Label(T("Input Password"));
-            _password = GUILayout.TextField(_password);
-            if (GUILayout.Button(T("Join the currently selected room.")))
+            Title(T("Pilot's Lounge"));
+            Status();
+            GUILayout.Label(T("This is the server's IP address field."), _grey);
+            _address = Field(_address, 0, _areaWidth * 0.5f);
+            Gap(0.3f);
+            GUILayout.Label(T("Input Password"), _grey);
+            _password = Field(_password, 0, _areaWidth * 0.5f);
+            Gap();
+            if (Option(T("Join the currently selected room.")))
             {
                 if (IPAddress.TryParse(_address, out var ip)) JoinRoom(_callsign, new IPEndPoint(ip, NetTransport.DefaultPort), _password);
                 else _status = "You must first specify a machine to connect to.";
             }
-            GUILayout.Space(8);
+            Gap(1.5f);
             _mission = Mathf.Clamp(_mission, 0, Mathf.Max(0, _missions.Count - 1));
-            GUILayout.Label(_missions.Count > 0 ? Mw2Lang.Format("Mission: %s (%s)", _missions[_mission].Name, _missions[_mission].Prefix) : T("No missions"));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(T("Click to choose previous available mission."))) _mission = (_mission + _missions.Count - 1) % Math.Max(1, _missions.Count);
-            if (GUILayout.Button(T("Click to choose next available mission."))) _mission = (_mission + 1) % Math.Max(1, _missions.Count);
-            GUILayout.EndHorizontal();
+            GUILayout.Label(_missions.Count > 0 ? Mw2Lang.Format("Mission: %s (%s)", _missions[_mission].Name, _missions[_mission].Prefix) : T("No missions"), _white);
             if (_missions.Count > 0) _teamGame = _missions[_mission].Modes[0].Team != 0;
-            GUILayout.Label(T(_teamGame ? "Team Missions" : "Free for all"));
-            // FUN_1001c490: the host's choices (the screens of hostopts.c).
-            bool Toggle(byte bit, string text)
+            GUILayout.Label(T(_teamGame ? "Team Missions" : "Free for all"), _grey);
+            Gap(0.3f);
+            GUILayout.BeginHorizontal();
+            if (Option(T("Click to choose previous available mission."))) _mission = (_mission + _missions.Count - 1) % Math.Max(1, _missions.Count);
+            if (Option(T("Click to choose next available mission."))) _mission = (_mission + 1) % Math.Max(1, _missions.Count);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            Gap();
+            // FUN_1001c490: the host's choices (the screens of hostopts.c). A switch is white when on, grey when off.
+            void Switch(byte bit, string text)
             {
-                bool on = GUILayout.Toggle((_hostOptions & bit) != 0, T(text));
-                _hostOptions = (byte)(on ? _hostOptions | bit : _hostOptions & ~bit);
-                return on;
+                bool on = (_hostOptions & bit) != 0;
+                if (Option(T(text) + ": " + T(on ? "ON" : "OFF"), on ? _option : _optionGrey))
+                    _hostOptions = (byte)(on ? _hostOptions & ~bit : _hostOptions | bit);
             }
             GUILayout.BeginHorizontal();
-            Toggle(1, "Regenerate");
-            Toggle(4, "Heat");
-            Toggle(0x10, "Collision damage");
-            Toggle(8, "Splash damage");
-            Toggle(0x20, "Radar");
-            Toggle(2, "Unlimited ammo");
+            Switch(1, "Regenerate");
+            Switch(4, "Heat");
+            Switch(0x10, "Collision damage");
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(Mw2Lang.Format("Air temperature: %s", T(new[] { "mission", "-50", "10", "70" }[_hostTemperature])))) _hostTemperature = (byte)((_hostTemperature + 1) % 4);
-            if (GUILayout.Button(Mw2Lang.Format("Gravity: %s", _hostGravity == 0 ? T("mission") : (_hostGravity / 16f).ToString("0.00") + " G"))) _hostGravity = (byte)((_hostGravity + 8) % 40);
-            if (GUILayout.Button(Mw2Lang.Format("Time: %s", T(_hostTimeOfDay == 0 ? "Std" : "Custom")))) SelectTimeOfDay((byte)(_hostTimeOfDay ^ 1));
+            Switch(8, "Splash damage");
+            Switch(0x20, "Radar");
+            Switch(2, "Unlimited ammo");
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            if (_missions.Count > 0 && GUILayout.Button(T("Host a game.")))
+            GUILayout.BeginHorizontal();
+            if (Option(Mw2Lang.Format("Air temperature: %s", T(new[] { "mission", "-50", "10", "70" }[_hostTemperature])))) _hostTemperature = (byte)((_hostTemperature + 1) % 4);
+            if (Option(Mw2Lang.Format("Gravity: %s", _hostGravity == 0 ? T("mission") : (_hostGravity / 16f).ToString("0.00") + " G"))) _hostGravity = (byte)((_hostGravity + 8) % 40);
+            if (Option(Mw2Lang.Format("Time: %s", T(_hostTimeOfDay == 0 ? "Std" : "Custom")))) SelectTimeOfDay((byte)(_hostTimeOfDay ^ 1));
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            Gap();
+            if (_missions.Count > 0 && Option(T("Host a game.")))
             {
                 HostRoom(_callsign, NetTransport.DefaultPort, _mission, _teamGame, _missions[_mission].Modes[0].MaxPlayers, _password, _hostOptions);
                 _session.Room.Temperature = _hostTemperature;
@@ -352,39 +460,55 @@ namespace MW2.Shell
         void DrawReady()
         {
             if (_session == null) return;
-            GUILayout.Label(_net.MyId == NetTransport.NoId ? T("Connecting...") : _net.SessionName);
+            Title(_net.MyId == NetTransport.NoId ? T("Connecting...") : _net.SessionName);
             var room = _session.Room;
             var mission = _missions.FirstOrDefault(m => string.Equals(m.Prefix, room.Mission, StringComparison.OrdinalIgnoreCase));
-            GUILayout.Label(Mw2Lang.Format("Mission: %s  %s", mission != null ? mission.Name : room.Mission, T(room.TeamGame ? "Team Missions" : "Free for all")));
+            GUILayout.Label(Mw2Lang.Format("Mission: %s  %s", mission != null ? mission.Name : room.Mission, T(room.TeamGame ? "Team Missions" : "Free for all")), _white);
+            Gap(0.3f);
             foreach (var p in room.Players)
             {
                 string mech = p.Chassis < _mechs.Items.Count ? NetMechTable.Mek(_mechs.Items[p.Chassis].Code, p.Variant) : "?";
-                GUILayout.Label($"{_net.PlayerName(p.Id)}  {mech}  {(room.TeamGame ? Mw2Lang.Format("Team %s", (char)('A' + p.Team)) : "")}  {((p.Flags & NetRoom.FlagReady) != 0 ? T("Ready") : "")}");
+                bool isReady = (p.Flags & NetRoom.FlagReady) != 0;
+                GUILayout.Label($"{_net.PlayerName(p.Id)}  {mech}  {(room.TeamGame ? Mw2Lang.Format("Team %s", (char)('A' + p.Team)) : "")}  {(isReady ? T("Ready") : "")}",
+                                isReady ? _white : _grey);
             }
+            Gap();
             var chassis = _mechs.Items[Mathf.Clamp(_chassis, 0, _mechs.Items.Count - 1)];
-            GUILayout.Label(Mw2Lang.Format("'Mech: %s (%d T)  %s", chassis.Name, chassis.Tons, NetMechTable.Mek(chassis.Code, _variant)));
+            GUILayout.Label(Mw2Lang.Format("'Mech: %s (%d T)  %s", chassis.Name, chassis.Tons, NetMechTable.Mek(chassis.Code, _variant)), _white);
+            Gap(0.3f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(T("Click here to go to the previous 'Mech chassis."))) { int c = (_chassis + _mechs.Items.Count - 1) % _mechs.Items.Count; SelectMech(c, FirstVariant(c)); }
-            if (GUILayout.Button(T("Click here to go to the next 'Mech chassis."))) { int c = (_chassis + 1) % _mechs.Items.Count; SelectMech(c, FirstVariant(c)); }
-            if (GUILayout.Button(T("next configuration"))) { var v = chassis.Variants; if (v.Count > 0) SelectMech(_chassis, v[(v.IndexOf(_variant) + 1) % v.Count]); }
+            if (Option(T("Click here to go to the previous 'Mech chassis."))) { int c = (_chassis + _mechs.Items.Count - 1) % _mechs.Items.Count; SelectMech(c, FirstVariant(c)); }
+            if (Option(T("Click here to go to the next 'Mech chassis."))) { int c = (_chassis + 1) % _mechs.Items.Count; SelectMech(c, FirstVariant(c)); }
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
+            if (Option(T("next configuration"))) { var v = chassis.Variants; if (v.Count > 0) SelectMech(_chassis, v[(v.IndexOf(_variant) + 1) % v.Count]); }
             int me = room.Find(_net.MyId);
             if (me >= 0)
             {
                 bool ready = (room.Players[me].Flags & NetRoom.FlagReady) != 0;
-                if (room.TeamGame && GUILayout.Button(T("Click here to change your clan allegiance"))) _session.SetTeam(room.Players[me].Team ^ 1);
-                if (GUILayout.Button(T(ready ? "Launch (waiting)" : "Click here when you are ready to launch."))) _session.SetReady(!ready);
+                if (room.TeamGame && Option(T("Click here to change your clan allegiance"))) _session.SetTeam(room.Players[me].Team ^ 1);
+                Gap();
+                if (Option(T(ready ? "Launch (waiting)" : "Click here when you are ready to launch."), ready ? _optionGrey : _option)) _session.SetReady(!ready);
             }
-            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.Height(110));
-            foreach (var line in _session.ChatLines) GUILayout.Label(line);
+            Gap();
+            _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none, GUILayout.ExpandHeight(true));
+            foreach (var line in _session.ChatLines) GUILayout.Label(line, _greyWrap);
             GUILayout.EndScrollView();
+            Gap(0.3f);
             GUILayout.BeginHorizontal();
-            _chat = GUILayout.TextField(_chat, 0x4f);
-            if (GUILayout.Button(T("Send"), GUILayout.Width(60)) && _chat.Length > 0) { _session.Chat(_chat); _chat = ""; }
+            string send = T("Send");
+            float sendWidth = _option.CalcSize(new GUIContent(send)).x + _option.margin.right;
+            _chat = Field(_chat, 0x4f, _areaWidth - sendWidth - _fontSize * 2);
+            GUILayout.Space(_fontSize);
+            if (Option(send) && _chat.Length > 0) { _session.Chat(_chat); _chat = ""; }
             GUILayout.EndHorizontal();
-            if (GUILayout.Button(T("Close connection and restart."))) { Close(); _screen = Screen.Rooms; }
+            Gap();
+            GUILayout.BeginHorizontal();
+            if (Option(T("Close connection and restart."))) { Close(); _screen = Screen.Rooms; }
             // FUN_10018e00.
-            if (GUILayout.Button(T("Click here to exit MercNet."))) Application.Quit();
+            if (Option(T("Click here to exit MercNet."))) Application.Quit();
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
         }
 
         int FirstVariant(int chassis)
@@ -395,8 +519,10 @@ namespace MW2.Shell
 
         void DrawScores()
         {
-            GUILayout.Label(LastScores);
-            if (GUILayout.Button(T("Leave"))) _screen = Screen.Rooms;
+            Title("MERCNET");
+            GUILayout.Label(LastScores, _greyWrap);
+            Gap();
+            if (Option(T("Leave"))) _screen = Screen.Rooms;
         }
     }
 }

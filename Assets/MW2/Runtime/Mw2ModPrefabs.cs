@@ -217,7 +217,9 @@ namespace MW2
         float[] _lightIntensity;
         Transform[] _muzzles;
         bool _riding, _follows, _stretch;
-        Vector3 _from, _to;
+        Vector3 _from, _to, _headLocal;
+        float _length;
+        bool _headOnMuzzle;
         Mw2ModWeaponView.Muzzle _muzzle;
         float _born, _released = -1f;
         bool _ending;
@@ -257,6 +259,15 @@ namespace MW2
             _muzzle = muzzle;
             _from = muzzle != null ? muzzle.Position : transform.position;
             if (_stretch) foreach (var l in _lines) l.R.useWorldSpace = true;
+            // A beam there at once (not riding on the shot) follows the gun while it burns, as a duration laser of
+            // MechWarrior Online: it starts at the muzzle and points at where the unit's weapons converge now, as long as
+            // it reached when fired (so it does not run through what stopped it); without an aim, rigidly on the gun.
+            _headOnMuzzle = _stretch && !follows && muzzle != null;
+            if (_headOnMuzzle)
+            {
+                _headLocal = muzzle.Local(transform.position);
+                _length = Vector3.Distance(_from, transform.position);
+            }
             LateUpdate();
         }
 
@@ -288,7 +299,7 @@ namespace MW2
         void LetGo()
         {
             _released = Time.time;
-            _to = transform.position;
+            _to = Head();
             foreach (var p in _particles) if (p != null) p.Stop(false, ParticleSystemStopBehavior.StopEmitting);
             foreach (var t in _trails) if (t != null) t.emitting = false;
             LateUpdate();
@@ -313,7 +324,7 @@ namespace MW2
             if (_look.Life >= 0f)
                 for (int i = 0; i < _lights.Length; i++) if (_lights[i] != null) _lights[i].Intensity = _lightIntensity[i] * k;
             if (_lines.Length == 0) return;
-            var head = _released >= 0f ? _to : transform.position;
+            var head = _released >= 0f ? _to : Head();
             foreach (var l in _lines)
             {
                 if (l.R == null) continue;
@@ -325,6 +336,17 @@ namespace MW2
                 if (l.R.positionCount != n) l.R.positionCount = n;
                 for (int i = 0; i < n; i++) l.R.SetPosition(i, Vector3.Lerp(_from, head, i / (float)(n - 1)));
             }
+        }
+
+        Vector3 Head()
+        {
+            if (!_headOnMuzzle || _muzzle == null) return transform.position;
+            if (_muzzle.Aim(out var aim))
+            {
+                var direction = aim - _from;
+                if (direction.sqrMagnitude > 1e-4f) return _from + direction.normalized * _length;
+            }
+            return _muzzle.At(_headLocal);
         }
 
         static Gradient Faded(Gradient g, float k)

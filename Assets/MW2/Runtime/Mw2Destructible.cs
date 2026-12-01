@@ -95,6 +95,7 @@ namespace MW2
         void CountDestroyed(Mw2MechCombat source)
         {
             if (source == null) return;
+            if (Side == 1) source.EnemyOtherKills++;     // port addition: pilot progress mod
             var stats = Mw2MissionDirector.Stats;
             if (source.IsPlayer)
                 stats.AddBySide(Side, Formats.CombatCareer.FriendlyBldgKills, Formats.CombatCareer.EnemyBldgKills,

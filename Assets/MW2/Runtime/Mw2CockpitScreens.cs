@@ -34,6 +34,7 @@ namespace MW2
             if (_director == null || Layout.Rects.Length <= 19) return;
             var team = _director.Teams.Find(t => t.Team == Mw2MissionDirector.PlayerTeam);
             if (team == null) return;
+            if (FlightHudEnabled) { DrawFlightObjectives(team); return; }
             var origin = GaugeOrigin(19);
             float line = FontHeight * Py, half = FontHeight / 2 * Py;
             float right = GaugeRect(19).x + (Layout.Rects[19].width - 1) * Sx;     // x1 - x0 of the gauge
@@ -494,6 +495,7 @@ namespace MW2
         {
             if (_menu.Count == 0 || SystemsStatusOpen) return;
             var page = _menu[_menu.Count - 1];
+            if (FlightHudEnabled) { DrawFlightCommandMenu(page); return; }
             float x0 = 0.22f * Screen.width, y0 = 0.3f * Screen.height;
             float w = Screen.width - x0, h = 0.6f * Screen.height - y0;
             float row = h / 10f;

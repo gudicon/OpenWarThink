@@ -251,6 +251,7 @@ namespace MW2
         {
             var keys = Mw2Input.MenuKeys;
             _menuKey = keys.Count > 0 ? keys[0] : 0;
+            if (_menuKey == 0) _menuKey = PointerKey();     // port extension: a click on the COMMAND menu
             // Window 5 flags=2: Esc/digits only, no arrows/menu_ controls and no pause mode.
             if (SystemsStatusOpen)
             {
@@ -524,6 +525,7 @@ namespace MW2
         void DrawMainMenu()
         {
             if ((!MainMenuOpen && !SystemsStatusOpen) || _mainStack.Count == 0) return;
+            if (ModernMenu) { DrawModernMenu(); return; }   // port extension: the COMMAND interface's look
             float x0 = (SystemsStatusOpen ? 0x8ccd / 65536f : 0.25f) * Screen.width;
             float y0 = (SystemsStatusOpen ? 0x547b / 65536f : 0.2f) * Screen.height;
             float w = Screen.width - x0, h = (SystemsStatusOpen ? 0x9eb8 / 65536f : 0.8f) * Screen.height - y0;

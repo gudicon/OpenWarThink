@@ -1,0 +1,12 @@
+{
+  "comment": "Experience for every launched wingman who comes back; the n-th promotion costs stepXp x n. Lower values are better (1 = best).",
+  "enabled": true,
+  "missionXp": 1,
+  "winXp": 1,
+  "mechKillXp": 2,
+  "otherKillXp": 1,
+  "stepXp": 4,
+  "salaryRaisePercent": 10,
+  "bestGunnery": 1,
+  "bestSkill": 1
+}

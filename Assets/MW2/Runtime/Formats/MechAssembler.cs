@@ -247,8 +247,21 @@ namespace MW2.Formats
                     if (section >= 0 && section < mounts.Sections.Length && transforms.TryGetValue(node, out var muzzle))
                         mounts.Sections[section] = muzzle;
             }
+            if (Mw2MechTextures.HasAuthoredProfile && string.Equals(mechName,"panther",StringComparison.OrdinalIgnoreCase))
+            {
+                foreach(var r in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    var profileBlock=new MaterialPropertyBlock(); r.GetPropertyBlock(profileBlock);
+                    profileBlock.SetFloat("_Mw2OriginalMechProfile",1); r.SetPropertyBlock(profileBlock);
+                }
+            }
+            // Port extension: a mod may show another model over the assembled one (Mw2MwoMechs).
+            Assembled?.Invoke(root, prj, mechName, paint);
             return root;
         }
+
+        /// <summary>Called with every assembled model (root, archive, model name, paint index) before Build returns.</summary>
+        public static Action<GameObject, PrjArchive, string, int> Assembled;
 
         static readonly int ShadeFullId = Shader.PropertyToID("_ShadeFull");
 

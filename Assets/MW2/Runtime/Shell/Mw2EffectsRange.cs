@@ -233,6 +233,29 @@ namespace MW2.Shell
                     Debug.Log($"MW2 effects range: pair {part[1]} {pairAt:0} m, fix instant shots {ShotSlotPool.FreshStart}: " + string.Join("; ", flights));
                     continue;
                 }
+                if (part.Length == 3 && part[0] == "walk" && float.TryParse(part[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float walkFor))
+                {
+                    // walk:view:seconds - the player walks ahead at full throttle; six pictures over the time (the walking look).
+                    if (cockpit != null) cockpit.CockpitView = part[1] != "outside";
+                    var walker = _player.GetComponent<Mw2MechController>();
+                    if (walker == null) continue;
+                    bool keyboard = walker.KeyboardControl;
+                    walker.KeyboardControl = false;
+                    walker.Throttle = 1f;
+                    float began = Time.realtimeSinceStartup;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        while (Time.realtimeSinceStartup - began < walkFor * (i + 1) / 6f) yield return null;
+                        string name = $"walk_{part[1]}_{i}.png";
+                        ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(folder, name));
+                        Debug.Log($"MW2 effects range: {name}: at {walker.transform.position}");
+                    }
+                    walker.Throttle = 0f;
+                    walker.KeyboardControl = keyboard;
+                    yield return null;
+                    yield return null;
+                    continue;
+                }
                 if (part.Length == 3 && part[0] == "kill" && float.TryParse(part[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float killAt))
                 {
                     // kill:view:metres - the nearest target stands on the aim line and is destroyed; pictures of its end.

@@ -60,6 +60,9 @@ namespace MW2
         /// <summary>Parts that came off (a destroyed arm or leg): they stay hidden whatever level is shown.</summary>
         readonly HashSet<Renderer> _hidden = new HashSet<Renderer>();
 
+        /// <summary>Whether a part came off (<see cref="Hide"/>) and stays hidden.</summary>
+        public bool IsHidden(Renderer r) => r != null && _hidden.Contains(r);
+
         public void Hide(Renderer r)
         {
             if (r == null) return;

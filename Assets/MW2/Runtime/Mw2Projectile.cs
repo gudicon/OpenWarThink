@@ -287,6 +287,7 @@ namespace MW2
 
         void Hit(Vector3 point, Mw2MechCombat unit, Mw2Destructible structure, Collider part)
         {
+            Mw2RemasterEffects.Impact(point, -_velocity, part, _def.Name);
             var effects = Mw2Effects.Instance;
             // Shot_Move 0x10010f40: a detached model (flags 0x50) sends the weapon's +0x54 damage
             // straight to Part_Damage 0x10015082, rather than to a GP or GT.

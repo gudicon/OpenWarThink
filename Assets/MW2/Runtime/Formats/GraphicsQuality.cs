@@ -67,6 +67,9 @@ namespace MW2.Formats
         public float Fill = 1f;
         public float Sun = 1f, Sky = 1f, Bounce = 0.35f, Reflections = 1f, Shadows = 0.8f, ShadowDistance = 300f;
         public float Occlusion = 0.6f, OcclusionRadius = 1.5f;
+        public bool LinearMaterials;
+        public float AmbientLift, ShadowSoftness = 1.6f;
+        public int ShadowResolution = 4096;
         public float ContactShadows, ContactLength = 1.5f;
         public bool Probe = true;
         public int ProbeResolution = 256, ProbeFacesPerFrame = 1;
@@ -77,6 +80,8 @@ namespace MW2.Formats
         public float Emissive = 1f;
         public bool Hdr;
         public float Exposure = 1f;
+        public bool AutoExposure;
+        public float MaxExposure = 3f;
         /// <summary>0 none, 1 ACES, 2 Reinhard.</summary>
         public int Tonemapping = 1;
         public Surface Units = new Surface(0.25f, 0.45f), Structures = new Surface(0f, 0.75f), Ground = new Surface(0f, 0.95f);
@@ -94,7 +99,7 @@ namespace MW2.Formats
         }
 
         /// <summary>The classes of "unitParts", in the order of their numbers in the shaders (1..5; 0 is "units").</summary>
-        public static readonly string[] PartNames = { "paint", "metal", "mechanics", "weapons", "glass" };
+        public static readonly string[] PartNames = { "paint", "metal", "mechanics", "weapons", "glass", "rubber" };
 
         /// <summary>A class of "unitParts": its surface and the texture names it takes.</summary>
         public sealed class Part
@@ -112,6 +117,7 @@ namespace MW2.Formats
             new Part { Surface = new Surface(0.5f, 0.75f, 0.8f), Textures = new[] { "S?VENT*", "S?VERT*", "S?MESH", "SLHORIC" } },
             new Part { Surface = new Surface(0.65f, 0.3f), Textures = new[] { "SWEP*" } },
             new Part { Surface = new Surface(0f, 0.08f), Textures = new[] { "*CLOU" } },
+            new Part { Surface = new Surface(0f, 0.92f), Textures = new[] { "*RUB*", "*TYRE*", "*TIRE*", "*SEAL*" } },
         };
 
         /// <summary>The class (1..5) of the faces coloured by a palette row, 0 for "units".</summary>
@@ -162,7 +168,7 @@ namespace MW2.Formats
 
         const string Known = "antiAliasing, textureSamples, fogDistance, brightness, contrast, saturation, gamma, sharpen, vignette, bloom, lighting, hdr";
         const string KnownBloom = "intensity, threshold, soft, radius";
-        const string KnownLighting = "enabled, sun, sky, fill, bounce, reflections, shadows, shadowDistance, contactShadows, occlusion, occlusionRadius, units, structures, ground, cockpit, unitParts, probe, lights, rays, ssr, emissive";
+        const string KnownLighting = "linearMaterials, ambientLift, shadowSoftness, shadowResolution, enabled, sun, sky, fill, bounce, reflections, shadows, shadowDistance, contactShadows, occlusion, occlusionRadius, units, structures, ground, cockpit, unitParts, probe, lights, rays, ssr, emissive";
 
         /// <summary>Reads the file; a file that is not JSON throws <see cref="MiniJson.Error"/>. Unknown names and wrong
         /// types go to <see cref="Warnings"/> and keep the original; numbers out of range are brought into it, with a
@@ -243,6 +249,13 @@ namespace MW2.Formats
                     case "reflections": Reflections = Number(key, pair.Value, 0, 2, 1); break;
                     case "shadows": Shadows = Number(key, pair.Value, 0, 1, 0.8); break;
                     case "shadowdistance": ShadowDistance = Number(key, pair.Value, 20, 2000, 300); break;
+                    case "shadowresolution":
+                        ShadowResolution = (int)Number(key, pair.Value, 1024, 4096, 4096);
+                        ShadowResolution = ShadowResolution >= 4096 ? 4096 : ShadowResolution >= 2048 ? 2048 : 1024;
+                        break;
+                    case "shadowsoftness": ShadowSoftness = Number(key, pair.Value, .5, 4, 1.6); break;
+                    case "linearmaterials": if (pair.Value is bool linear) LinearMaterials = linear; else Warnings.Add(key + ": expected true or false"); break;
+                    case "ambientlift": AmbientLift = Number(key, pair.Value, 0, 1, 0); break;
                     case "occlusion": Occlusion = Number(key, pair.Value, 0, 1, 0.6); break;
                     case "contactshadows":
                         foreach (var r in Section(key, pair.Value))
@@ -310,6 +323,8 @@ namespace MW2.Formats
                         else Warnings.Add(key + ".enabled: expected true or false");
                         break;
                     case "exposure": Exposure = Number(key + ".exposure", pair.Value, 0.1, 8, 1); break;
+                    case "autoexposure": if (pair.Value is bool auto) AutoExposure = auto; else Warnings.Add(key + ".autoExposure: expected true or false"); break;
+                    case "maxexposure": MaxExposure = Number(key + ".maxExposure", pair.Value, 1, 6, 3); break;
                     case "tonemapping":
                         string t = pair.Value as string;
                         if (string.Equals(t, "aces", StringComparison.OrdinalIgnoreCase)) Tonemapping = 1;

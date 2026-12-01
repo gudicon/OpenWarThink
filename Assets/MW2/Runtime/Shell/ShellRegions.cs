@@ -32,6 +32,10 @@ namespace MW2.Shell
             public string Label;            // +0
         }
 
+        public IEnumerable<(Entry entry, bool enabled)> DisplayEntries
+        {
+            get { foreach (var spot in _spots) yield return (spot.E, spot.Enabled); }
+        }
         readonly ShellSurface _surface;
         readonly ShellFont _font;
         readonly List<Spot> _spots = new List<Spot>();
@@ -41,6 +45,7 @@ namespace MW2.Shell
         public ShellRegions(ShellSurface surface, ShellFont font, bool outline, IList<Entry> table, System.Func<bool> keepLabels)
         {
             _surface = surface;
+            surface.DisplayRegions.Add(this);
             _font = font;
             _keep = keepLabels;
             for (int i = 0; i < table.Count; i++)
@@ -119,6 +124,7 @@ namespace MW2.Shell
         /// <summary>FUN_1002ee25 0x1002ee25: delete every spot and its labels.</summary>
         public void Dispose()
         {
+            _surface.DisplayRegions.Remove(this);
             foreach (var s in _spots)
             {
                 s.Hover?.Hide();

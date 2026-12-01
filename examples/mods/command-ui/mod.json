@@ -1,0 +1,8 @@
+﻿{
+  "id": "command-ui",
+  "name": "COMMAND / HD Interface",
+  "version": "2.2.4",
+  "author": "OpenWarThink",
+  "description": "The 1995 classic, rebuilt for today's monitors. Sharp HD menus over a cinematic mech hangar, a Mech Lab with component search, 3D mechs you can spin and zoom, pilot dossiers with portraits, and readable briefings and contracts. Every rule, price and check is still the original game's. Requires the updated runtime.",
+  "api": 1
+}

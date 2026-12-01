@@ -58,10 +58,46 @@ namespace MW2.Shell
         static bool _buttonsDown;       // DAT_100db7cc
         static bool _closed;
 
+        // ---- read-only view for the HD layout (ShellModernUI.Repair); clicks go back through the original spots ----
+
+        public static bool PresentationMain => _r != null && !_closed && _info != null;
+        public static MechRecord PresentationMech => _r?.Mech;
+        public static MechRecord PresentationPristine => _r?.Pristine;
+        public static int PresentationSection => _r?.Section ?? 0;
+        public static int PresentationPrice => _price?.Data ?? 0;
+        public static ShellItemList.Entry PresentationArmor => _armor;
+        public static ShellItemList.Entry PresentationInternals => _internals;
+        public static System.Collections.Generic.IEnumerable<ShellItemList.Entry> PresentationCriticals
+        {
+            get
+            {
+                if (_info == null) yield break;
+                foreach (var e in _info.Entries) if (e.Click == PickCritical) yield return e;
+            }
+        }
+        /// <summary>The spot of a section (8..15) as a point inside it, for a presentation click.</summary>
+        public static UnityEngine.Vector2Int SectionTarget(int section)
+        {
+            int j = Array.IndexOf(SpotSection, section);
+            var e = Spots[8 + j];
+            return new UnityEngine.Vector2Int((e.X0 + e.X1) / 2, (e.Y0 + e.Y1) / 2);
+        }
+        /// <summary>A critical line as DrawCritical colours it: -1 no slot, 0 intact or empty, 1 lost with a replacement
+        /// in stock (0x22), 2 lost without one (0x3a).</summary>
+        public static int CriticalTone(ShellItemList.Entry e)
+        {
+            if (_r == null) return -1;
+            int item = _r.Pristine.Crit(_r.Section, e.Data);
+            if (item < 0) return -1;
+            if (item == 0 || Mech.Crit(_r.Section, e.Data) >= 1) return 0;
+            return _r.Replacement(item, false, out _) ? 1 : 2;
+        }
+
         public static void Open(Mw2Shell s)
         {
             _s = s;
             var c = s.Career;
+            _r = null; _info = null;    // no stale view when the screen leaves at once (no mechs)
             _closed = false;
             _shown = -1;
             _buttonsDown = false;

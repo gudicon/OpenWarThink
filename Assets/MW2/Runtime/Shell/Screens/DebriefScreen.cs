@@ -46,6 +46,14 @@ namespace MW2.Shell
         /// <summary>DAT_100caeb8: set by the end-of-career path (Debrief_Open with param 3), cleared by Title_Open.</summary>
         public static bool CareerEnded;
 
+        public static bool ShowingStatistics => _second;
+        public static bool CanContinue => _continue != null;
+        public static bool CanSalvage => _salvageAvailable && _state == 2;
+        public static string ContinueLabel => _continue == _replay ? "Replay" : _continue == _briefing ? "Next Mission" : "Continue";
+        // Spot 4 overlaps spot 3 and wins hit testing. Use the right edge of spot 3
+        // for continuation, and the overlap only for a novice replay.
+        public static int ContinueClickX => _continue == _replay ? 520 : 610;
+
         public static void Open(Mw2Shell s)
         {
             _s = s;
@@ -260,6 +268,7 @@ namespace MW2.Shell
             }
             else s.Dialog($"Regular mode: Unknown mission outcome {c.StepType}#Ok", null);
             text += _d.Deaths(null);
+            text += PilotProgress.LastNotes;     // pilot progress mod (port addition); empty without it
             // FUN_100073f0 on the text form: the same escapes as the byte form for ASCII, and a language mod's
             // translated labels keep their letters (the byte form would turn them into '?').
             _page0.Layout(ShellBriefing.ExpandNames(text, c));

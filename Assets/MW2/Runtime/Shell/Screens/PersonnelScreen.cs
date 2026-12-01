@@ -32,6 +32,48 @@ namespace MW2.Shell
         static bool _buttonsDown;                              // DAT_100cd554
         static byte[] _normal, _selected;
 
+        /// <summary>A person of the four lists as the COMMAND layout shows it (read-only).</summary>
+        internal sealed class PresentationPerson
+        {
+            public ShellItemList.Entry Entry;   // the name entry: a click on (X + 2, Y + 2) selects it
+            public string Name, Dossier;
+            public int Salary;
+            public bool AeroTech, ForHire, Selected;
+            public PilotRecord Pilot;           // MechWarriors only (pilot progress mod)
+        }
+
+        internal static bool PresentationOpen => _regions != null;
+
+        /// <summary>The name entries of the four lists in screen order (unit pilots, for hire, unit AeroTech, for hire).</summary>
+        internal static List<PresentationPerson> PresentationPeople()
+        {
+            var people = new List<PresentationPerson>();
+            if (_regions == null) return people;
+            var c = _s.Career;
+            void Add(ShellItemList list, bool tech, bool hire)
+            {
+                if (list == null) return;
+                foreach (var e in list.Entries)
+                {
+                    if (e.Click == null || e.Data < 0) continue;
+                    var p = new PresentationPerson { Entry = e, AeroTech = tech, ForHire = hire, Selected = e.State > 0 };
+                    if (tech)
+                    {
+                        var t = (hire ? c.HireTechs : c.UnitTechs)[e.Data];
+                        p.Name = t.Name; p.Dossier = t.Str(0x5e, 0x2000); p.Salary = t.I32(0x24);
+                    }
+                    else
+                    {
+                        var r = (hire ? c.HirePilots : c.UnitPilots)[e.Data];
+                        p.Name = r.Name; p.Dossier = r.Str(100, 0x2000); p.Salary = r.I32(0x3c); p.Pilot = r;
+                    }
+                    people.Add(p);
+                }
+            }
+            Add(_pilots, false, false); Add(_pilotsForHire, false, true); Add(_aero, true, false); Add(_aeroForHire, true, true);
+            return people;
+        }
+
         public static void Open(Mw2Shell s)
         {
             _s = s;
@@ -175,6 +217,9 @@ namespace MW2.Shell
             return Draw(_s.Font11, money, e.X - _s.Font11.Width(money), e.Y, e.State == 1 ? _selected : e.Remap);
         }
 
+        /// <summary>Whether a text lays out on the first page of ShowBio's text page (pilot progress mod).</summary>
+        static bool BioFits(string text) => new ShellTextPage(_s.Font11, _s.Font7, 0x23, 0x60, 0x90, 0x103).Layout(text) < 0;
+
         static void ShowBio(string text)
         {
             _bio?.Hide();
@@ -289,8 +334,11 @@ namespace MW2.Shell
                             handled = true;
                             break;
                         }
-                        string bio = list == _pilots ? c.UnitPilots[e.Data].Str(100, 0x2000)
-                                   : list == _pilotsForHire ? c.HirePilots[e.Data].Str(100, 0x2000)
+                        // Pilot progress mod (port addition): rank, values, experience and kills before the biography.
+                        var progress = PilotProgress.Active;
+                        string Bio(PilotRecord r) => progress != null ? progress.Biography(r, BioFits) : r.Str(100, 0x2000);
+                        string bio = list == _pilots ? Bio(c.UnitPilots[e.Data])
+                                   : list == _pilotsForHire ? Bio(c.HirePilots[e.Data])
                                    : list == _aero ? c.UnitTechs[e.Data].Str(0x5e, 0x2000)
                                    : c.HireTechs[e.Data].Str(0x5e, 0x2000);
                         Select(list, e, hire, bio);

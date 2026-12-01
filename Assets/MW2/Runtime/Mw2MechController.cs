@@ -437,7 +437,9 @@ namespace MW2
         {
             bool cockpit = Mw2Cockpit.PlayerInCockpit;
             int step = KeyboardControl ? _animator.StepSound : 0x11a;
-            if (_animator.TakeFootstep() && step > 0 && audio != null)
+            bool footstep = _animator.TakeFootstep();
+            if (footstep) Mw2RemasterEffects.Step(transform);
+            if (footstep && step > 0 && audio != null)
                 audio.Play(step, transform.position, false, 100, cockpit);
             if (!KeyboardControl || audio == null) return;
             int cur = _animator.CurrentState, tgt = _animator.RequestedState;

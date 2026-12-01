@@ -106,6 +106,8 @@ namespace MW2
         float _heatThisFrame;
         public bool ShutDown;
         public bool Destroyed;
+        /// <summary>Port addition (pilot progress mod): enemy mechs / other units and structures this unit destroyed.</summary>
+        [NonSerialized] public int EnemyMechKills, EnemyOtherKills;
 
         [Header("Control")]
         public bool Trigger;
@@ -561,6 +563,7 @@ namespace MW2
         /// <summary>Lock state of [0x390]: 0x8000 target in the lock cone, 0x40 locking, 0x80 locked; timer [0x36f].</summary>
         [System.NonSerialized] public bool TargetInCone, LockAcquiring, Locked;
         int _lockTimer;
+        public float HudLockProgress => Locked ? 1f : LockAcquiring ? Mathf.Clamp01(1f - _lockTimer / 362f) : 0f;
 
         /// <summary>
         /// 0x1006d794, every update: the lock clears, then with a selected lock-on weapon (+0x28) and a unit target the
@@ -793,6 +796,9 @@ namespace MW2
             Autopilot.MissionTelemetry.Shot(this, w);
             _heatThisFrame += w.Def.Heat;
             var from = TryGetComponent<Mw2WeaponMounts>(out var mounts) ? mounts.Muzzle(w.Section, Chest) : Chest;
+            // Port addition: a mech shown as an MWO model (mod) fires from the muzzle of the weapon's own part.
+            Transform mwoMuzzle = null;
+            if (TryGetComponent<Mw2MwoMech>(out var mwo) && mwo.Muzzle(w, out mwoMuzzle)) from = mwoMuzzle.position;
             // 1006c554 consumes ammo/stats before attempting its first-free allocation.
             // Exhaustion leaves audio/muzzle effects and the hook return value intact.
             var shotModels = Mw2ShotModels.Instance;
@@ -822,7 +828,7 @@ namespace MW2
             bool original = Mw2WeaponView.Fired(w.Def, this, from, shotDirection ?? transform.forward);
             if (effects != null)
             {
-                var muzzle = mounts != null ? mounts.MuzzleNode(w.Section) : null;
+                var muzzle = mwoMuzzle != null ? mwoMuzzle : mounts != null ? mounts.MuzzleNode(w.Section) : null;
                 effects.Spawn(w.Def.FireEffect1, from, null, muzzle, null, original);
                 effects.Spawn(w.Def.FireEffect2, from, null, muzzle, null, original);
             }
@@ -833,6 +839,17 @@ namespace MW2
         public Vector3 Origin => transform.position + transform.rotation * Vector3.up * OriginHeight;
 
         readonly AimConvergence _aimConvergence = new AimConvergence();
+
+        /// <summary>
+        /// Port addition: where the weapons converge now, the aim ray (Weapon_AimRay 0x1006ddd8) at the convergence distance
+        /// (Target_PickReticle 0x1006dc4a), the point FireShot aims the shots at; a mod's beam keeps to it while it burns.
+        /// </summary>
+        internal Vector3 AimPoint()
+        {
+            TryGetComponent<Mw2TorsoTwist>(out var twist);
+            WeaponAimRay(twist, out var eye, out var aim);
+            return eye + aim * (_aimConvergence.Distance * PolyModel.UnitsToMeters);
+        }
 
         /// <summary>Mech_UpdatePhysics 0x1003a1bc..1003a1cd updates only the player's
         /// convergence each physics pass. Unity object update order remains a frame adapter.</summary>
@@ -954,10 +971,12 @@ namespace MW2
             _heatThisFrame += w.Def.Heat;
             var mounts = TryGetComponent<Mw2WeaponMounts>(out var m) ? m : null;
             var from = mounts != null ? mounts.Muzzle(w.Section, Chest) : Chest;
+            Transform mwoMuzzle = null;
+            if (TryGetComponent<Mw2MwoMech>(out var mwo) && mwo.Muzzle(w, out mwoMuzzle)) from = mwoMuzzle.position;
             if (Mw2Audio.Instance != null) Mw2Audio.Instance.Play(w.Def.Sound, from, false, 100, Mw2Cockpit.PlayerInCockpit);
             var effects = Mw2Effects.Instance;
             if (effects == null) return;
-            var muzzle = mounts != null ? mounts.MuzzleNode(w.Section) : null;
+            var muzzle = mwoMuzzle != null ? mwoMuzzle : mounts != null ? mounts.MuzzleNode(w.Section) : null;
             effects.Spawn(w.Def.FireEffect1, from, null, muzzle);
             effects.Spawn(w.Def.FireEffect2, from, null, muzzle);
         }
@@ -1489,6 +1508,8 @@ namespace MW2
             }
             if (IsPlayer) stats.Data[CombatCareer.Outcome] = (byte)(_stateFive && !HostileAtmosphere ? 2 : 4);
             bool mech = GamepieceType == 1;
+            // Port addition for the pilot progress mod: enemy units destroyed by each unit.
+            if (source != null && Side == 1) { if (mech) source.EnemyMechKills++; else source.EnemyOtherKills++; }
             if (source != null && source.IsPlayer)
             {
                 if (mech && Side == 1) AddWreck();

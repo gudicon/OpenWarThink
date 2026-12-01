@@ -17,6 +17,12 @@ namespace MW2.Shell
         static bool _unitStage;
         static uint _pendingNext;
         static string _pilot, _unit;
+        // Read-only view for the COMMAND layout.
+        internal static bool PresentationOpen => _regions != null;
+        internal static string PresentationPilot => _pilot;
+        internal static string PresentationUnit => _unit;
+        internal static bool PresentationUnitStage => _unitStage;
+
         static readonly byte[] EditingRemap = ShellSurface.MakeRemap(0x11);
         static readonly byte[] FinalRemap = ShellSurface.MakeRemap(0x16);
 

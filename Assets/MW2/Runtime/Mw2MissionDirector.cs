@@ -77,6 +77,12 @@ namespace MW2
         public static int PlayerTeam;
         [Tooltip("DAT_100a70b0: the result is decided and the radio fell silent; the cockpit leaves the mission.")]
         public bool ExitRequested;
+        /// <summary>
+        /// Port extension point: false when the player's table has no 'M' entry and the mission is decided otherwise (a user
+        /// scenario's triggers). Mission_CheckObjectives 0x100421e6 would count such a table as all done and win at once;
+        /// no shipped mission has one. The time limit still applies.
+        /// </summary>
+        public bool ObjectivesDecide = true;
         [Tooltip("Seconds after the start when the result was decided (team +0x8, DAT_10200788); -1 while running.")]
         public float FinishTime = -1f;
 
@@ -293,6 +299,22 @@ namespace MW2
                 _finished.Remove((team, i));
             }
             if (team == PlayerTeam) MissionResult = Result.Running;
+        }
+
+        /// <summary>Port extension point: a user scenario's trigger decides the mission, with the same announcement and exit
+        /// sequence as a decided MTBL table (Mission_Announce 0x1004127f, then ExitRequested).</summary>
+        public void Finish(Result result) => FinishMission(result);
+
+        /// <summary>Port extension point: a user scenario's trigger fired. Its entry (one that never runs by itself) is
+        /// marked succeeded, as a 0x100000 entry marks its target (Objective_Evaluate 0x1004154a), so entries with an 'S'
+        /// condition on it go on.</summary>
+        public void SignalEvent(int team, int order)
+        {
+            if (!TryGetOrder(team, order, out _)) return;
+            var s = StateOf(team, order);
+            if (s == State.Succeeded || s == State.Failed) return;
+            _states[(team, order)] = State.Succeeded;
+            _finished[(team, order)] = Mathf.FloorToInt(MissionTime);
         }
 
         /// <summary>Mission_Announce 0x1004127f: team result 2/3/4, with BET68 for time exceeded.</summary>
@@ -535,7 +557,7 @@ namespace MW2
                 if (s != State.Succeeded) allDone = false;
             }
             if (failed) FinishMission(Result.Failure);
-            else if (allDone) FinishMission(Result.Success);
+            else if (allDone && ObjectivesDecide) FinishMission(Result.Success);
             // Mission_CheckObjectives 0x100422e8: DAT_10200650 is whole seconds (ticks / 181), and
             // team header +0xC is checked only after mandatory success/failure has been decided.
             else if (player.TimeLimit > 0 && Mathf.FloorToInt(MissionTime) >= player.TimeLimit)
