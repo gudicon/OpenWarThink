@@ -45,19 +45,17 @@ namespace MW2
             try
             {
                 if (lods != null) lods.Show(1);
-                // The model in use: a replacement (MWO mech, detailed Panther) where a mod shows one, else the MW2 parts.
+                // The model in use: an MWO mech where a mod shows one, else the MW2 parts.
                 _holoParts.Clear();
                 _holoSkinned.Clear();
                 if (!(root.TryGetComponent<Mw2MwoMech>(out var mwo) && mwo.HologramParts(_holoParts)))
                 {
-                    root.TryGetComponent<Mw2PantherRemodel>(out var panther);
                     foreach (var renderer in root.GetComponentsInChildren<Renderer>())
                     {
                         if (!renderer.enabled || renderer is ParticleSystemRenderer || renderer is LineRenderer ||
                             (lods != null && lods.Shell.Contains(renderer))) continue;
                         if (renderer is SkinnedMeshRenderer skinned) { if (skinned.sharedMesh != null) _holoSkinned.Add(skinned); continue; }
                         Mesh mesh = renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
-                        if (panther != null) mesh = panther.HologramMesh(renderer) ?? mesh;
                         if (mesh != null) _holoParts.Add((mesh, renderer.localToWorldMatrix, renderer.transform));
                     }
                 }

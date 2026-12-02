@@ -67,16 +67,8 @@ namespace MW2
             float reach = Mathf.Max(2,collider.bounds.size.magnitude + .1f);
             Mesh surfaceMesh=source.sharedMesh; Transform surfacePose=source.transform;
             var cosmeticRay=new Ray(point+normal*reach,-normal);
-            if(Mw2PantherRemodel.HasVisualSurface(source))
-            {
-                // Test the visible geometry first, including details outside the old surface and real gaps.
-                if(!Mw2PantherRemodel.VisualSurface(source,cosmeticRay,reach*2,out surfaceMesh,out surfacePose,out point,out normal)) return;
-            }
-            else
-            {
-                if(!collider.Raycast(cosmeticRay,out var hit,reach*2)) return;
-                point=hit.point;normal=hit.normal;
-            }
+            if(!collider.Raycast(cosmeticRay,out var hit,reach*2)) return;
+            point=hit.point;normal=hit.normal;
             var rotation = Quaternion.LookRotation(-normal);
             var patch = SurfacePatch(surfaceMesh,surfacePose,point,rotation);
             if (patch == null) return;

@@ -20,9 +20,12 @@ weapon looks in.
 | `pilot-progress` | Wingmen who come back from a mission earn experience and promotions (gunnery or piloting, the values the original AI uses), with ranks, kills and a salary raise; saves stay readable by the original game | `career/pilot-progress.json`; changes the career, not its look |
 | `mwo-mechs` | Shows the mechs of your installed MechWarrior Online in place of the original models, with their walk clips, weapons on the hardpoints and cockpits. Nothing from MechWarrior Online is included or copied: the game reads its archives while a mission loads. Only the look changes | `tools/mwo-mechs.json` and `mwo/mechs.json`; Mercenary → MechWarrior Online Mechs finds the game |
 | `max-mech-detail` | Every mech and wreck outside the cockpit keeps its most detailed model (LOD1) at any distance, and their windshields are solid in one colour; the cockpit, terrain and buildings are unchanged. Many mechs on screen may lower the frame rate | `graphics/detail.json`; changes only the look |
+| `volumetric-clouds` | Volumetric clouds in place of the flat cloud layer: procedural (no photographs), with weather types (clear, broken, overcast, storm), wind, a curved horizon, light through the clouds and their soft shadows on the ground. Missions without clouds keep their sky | `graphics/clouds.json`; quality presets in `presets/`, weather in `weather/`. Changes only the look; heavier on the graphics card |
+| `mech-pbr-retexture` | Remastered Graphics: modern lighting with PBR detail derived at mission load from the original mech textures (camouflage and insignia stay), armoured glass lit by the sky, PBR terrain in four biomes, an HD mountain backdrop, volumetric clouds, scorch marks and footstep dust. Too large for this folder: **download it from [Releases](https://github.com/gudicon/OpenWarThink/releases)** (`graphics-mods.zip`) | `graphics/quality.json`, `remaster.json`, `clouds.json`, terrain and sky PNG maps; changes only the look. Windows; heavier on the graphics card |
 
 Use one weapon look mod at a time (`energy-lasers`, `burn-lasers` or `full-arsenal`), and one picture mod
-(`modern-light` or `sharp-picture`): when two mods have the same file, the one lower in the list on the Mods screen
+(`modern-light`, `sharp-picture` or `mech-pbr-retexture`; the last already has the clouds, so
+`volumetric-clouds` is not needed with it): when two mods have the same file, the one lower in the list on the Mods screen
 wins. The others combine freely: weapon looks, explosions, picture, mech detail and fixes each use their own files.
 
 Every active mod except a language mod must be the same for every player in a MercNet game; the game refuses

@@ -174,6 +174,9 @@ What a mod can change today:
   bloom, HDR and an optional modern lighting of the world with each mission's own lights: metal and rough surfaces,
   sun shadows, ambient occlusion, reflections of the world, sun rays and the original's shot and explosion lights.
   Only the look changes; night missions stay dark;
+- **clouds and remaster** (`graphics/clouds.json`, `graphics/remaster.json`): procedural volumetric clouds with
+  weather and cloud shadows; PBR detail derived from the original mech textures, armoured glass, PBR terrain, an HD
+  mountain backdrop, scorch marks and footstep dust;
 - **mech detail** (`graphics/detail.json`): `maxMechDetail` keeps every mech and wreck outside the cockpit at its most
   detailed model at any distance; `opaqueGlass` draws the windshields of mechs solid in one colour;
 - **fixes** (`rules/fixes.json`): `fixInstantShots` makes every shot fly the whole way (in the original every second
@@ -197,7 +200,8 @@ MercNet only lets players join whose active mods match the host's; language mods
 
 To make looks of your own, use the [Mod Kit](modkit/README.md); [examples/mods](examples/mods/README.md) has
 ready mods (`energy-lasers`, `burn-lasers`, `full-arsenal`, `big-explosions`, `modern-light`, `sharp-picture`,
-`max-mech-detail`, `fix-instant-shots`, `scenario-editor`, `command-ui`, `flight-hud`, `pilot-progress`, `mwo-mechs`).
+`max-mech-detail`, `fix-instant-shots`, `scenario-editor`, `command-ui`, `flight-hud`, `pilot-progress`, `mwo-mechs`,
+`volumetric-clouds`; `mech-pbr-retexture` is in the release's `graphics-mods.zip`).
 
 ## What is not in this repository
 

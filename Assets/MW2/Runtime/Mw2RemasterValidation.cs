@@ -71,55 +71,6 @@ namespace MW2
             var mod = Mw2Mods.Catalog.Mods.LastOrDefault(m=>m.Active && File.Exists(Path.Combine(m.Folder,"graphics","remaster.json")));
             if (mod == null) { Debug.LogError("REMASTER VALIDATION: owning mod missing"); Application.Quit(2); yield break; }
             var panther=units.FirstOrDefault(u=>u.name.IndexOf("panther",StringComparison.OrdinalIgnoreCase)>=0);
-            var remodel=panther!=null ? panther.GetComponent<Mw2PantherRemodel>() : null;
-            if(Mw2Remaster.PantherGeometry)
-            {
-                bool shell=remodel!=null && remodel.VisualParts>=10 && remodel.VisualVertices>10000;
-                bool uv=true,follow=true,visibility=true,sourceGeometry=true;
-                if(remodel!=null)
-                {
-                    foreach(var pair in remodel.Pairs)
-                    {
-                        var coordinates=new List<Vector2>();pair.Mesh.GetUVs(5,coordinates);
-                        uv &= coordinates.Count==pair.Mesh.vertexCount && coordinates.All(v=>v.x>=0 && v.x<=1 && v.y>=0 && v.y<=1);
-                        var collider=pair.Source.GetComponent<MeshCollider>();
-                        if(collider!=null) sourceGeometry &= collider.sharedMesh!=pair.Mesh;
-                    }
-                    var moving=remodel.Pairs.First(p=>p.Source.enabled && p.Source.name.IndexOf("ULEG",StringComparison.OrdinalIgnoreCase)>=0);
-                    var pose=moving.Source.transform;var position=pose.localPosition;var rotation=pose.localRotation;
-                    pose.localPosition+=new Vector3(.13f,.6f,.08f);pose.localRotation*=Quaternion.Euler(12,27,4);
-                    review.Render();
-                    follow=Vector3.Distance(pose.position,moving.Visual.transform.position)<.0001f && Quaternion.Angle(pose.rotation,moving.Visual.transform.rotation)<.01f;
-                    pose.localPosition=position;pose.localRotation=rotation;
-                    moving.Source.enabled=false;review.Render();visibility &= !moving.Visual.enabled;
-                    moving.Source.enabled=true;review.Render();visibility &= moving.Visual.enabled;
-                    moving.Source.SetPropertyBlock(null);review.Render();
-                    var propertyBlock=new MaterialPropertyBlock();moving.Source.GetPropertyBlock(propertyBlock);
-                    visibility &= propertyBlock.GetFloat("_Mw2RemodelHide")>.5f;
-                    remodel.enabled=false;review.Render();visibility &= remodel.VisualRenderers.All(r=>!r.enabled);
-                    moving.Source.GetPropertyBlock(propertyBlock);visibility &= propertyBlock.GetFloat("_Mw2RemodelHide")<.5f;
-                    remodel.enabled=true;review.Render();visibility &= moving.Visual.enabled;
-                    var foot=remodel.Pairs.First(p=>p.Source.enabled && p.Source.name.IndexOf("LFTOE",StringComparison.OrdinalIgnoreCase)>=0);
-                    var footCollider=foot.Source.GetComponent<Collider>();Physics.SyncTransforms();bool gap=false;
-                    foreach(float height in new[]{-.2f,-.35f,-.5f})
-                    {
-                        var ray=new Ray(foot.Source.transform.TransformPoint(new Vector3(.1883333f,height,2.55f)),foot.Source.transform.TransformDirection(Vector3.back));
-                        if(!footCollider.Raycast(ray,out var oldHit,5))continue;
-                        if(Mw2PantherRemodel.VisualSurface(footCollider,ray,5,out _,out _,out _,out _))continue;
-                        int scars=FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None).Count(r=>r.name=="Cosmetic scorch");
-                        Mw2RemasterEffects.Impact(oldHit.point,-ray.direction,footCollider,"MLAS");
-                        gap=FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None).Count(r=>r.name=="Cosmetic scorch")==scars;break;
-                    }
-                    measurements.Add("panther-real-toe-gap-rejects-old-surface-scorch="+gap);valid &= gap;
-                    if(panther.TryGetComponent<Mw2LodGroup>(out var lods))
-                    {
-                        int originalLod=lods.Current;lods.Show(2);review.Render();visibility &= remodel.VisualRenderers.All(r=>!r.enabled);
-                        lods.Show(originalLod);review.Render();visibility &= remodel.VisualRenderers.Any(r=>r.enabled);
-                    }
-                }
-                measurements.Add("panther-volumetric-shell="+shell+" individual-uv-atlas="+uv+" follows-articulation="+follow+" lod-and-detached-visibility="+visibility+" original-collider-meshes="+sourceGeometry);
-                valid &= shell && uv && follow && visibility && sourceGeometry;
-            }
             for (int model=0; model<units.Length; model++)
             {
                 var unit = units[model];
@@ -188,14 +139,6 @@ namespace MW2
                 }
                 if(model==0)
                 {
-                    if(Mw2Remaster.PantherGeometry)
-                    {
-                        var front=Quaternion.AngleAxis(45,Vector3.up)*unit.transform.forward;
-                        review.transform.position=bounds.center+front*bounds.size.y+Vector3.up*bounds.size.y*.16f;
-                        review.transform.LookAt(bounds.center+Vector3.up*bounds.size.y*.18f);Capture("panther-upper-body-close");
-                        review.transform.position=bounds.center+front*bounds.size.y*.8f-Vector3.up*bounds.size.y*.22f;
-                        review.transform.LookAt(bounds.center-Vector3.up*bounds.size.y*.28f);Capture("panther-leg-mechanics-close");
-                    }
                     foreach(float distance in new[]{4.5f,8f}) { Pose(unit,bounds,45,distance); Capture(name+"-distance-"+distance); }
                     Pose(unit,bounds,45,2.1f);
                     mod.Enabled=false; Mw2Graphics.Apply();

@@ -10,11 +10,11 @@
 #include "Mw2Surface.cginc"
 
 float4 _Mw2RemasterLighting; // ambient lift, shadow softness, linear-material evaluation
-float _Mw2RemodelHide, _Mw2RemodelEnabled;
+float _Mw2RemodelHide;
 float _Mw2Modern;              // 1 while a graphics mod turns the lighting on
-// _Mw2RemodelHide 1: a part the remaster's model replaces (with the modern lighting only); 2: a part a mech imported
-// from MechWarrior Online replaces (Mw2MwoMechs), under any lighting. Infrared shows the original model either way.
-bool Mw2SourceHidden() { return _Mw2Infrared<.5 && (_Mw2RemodelHide>1.5 || _Mw2RemodelHide>.5 && _Mw2RemodelEnabled>.5 && _Mw2Modern>.5); }
+// _Mw2RemodelHide 2: a part a mech imported from MechWarrior Online replaces (Mw2MwoMechs), under any lighting.
+// Infrared shows the original model.
+bool Mw2SourceHidden() { return _Mw2Infrared<.5 && _Mw2RemodelHide>1.5; }
 float4 _Mw2ModernParams;       // x = sun factor, y = sky factor, z = ground bounce, w = reflections
 float4 _Mw2ModernFade;         // x = fade level of the live palette (0 black .. 1 the period's palette)
 float4 _Mw2ModernLights;       // x = intensity, y = range factor of the point lights (shots, explosions), z = fill (slot B)

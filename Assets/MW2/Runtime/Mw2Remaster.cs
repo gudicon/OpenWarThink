@@ -10,7 +10,6 @@ namespace MW2
     {
         internal static bool Enabled { get; private set; }
         internal static bool DamageMarks, FootDust;
-        internal static bool PantherGeometry;
         internal static int MaxMarks = 48;
         internal static float MarkLife = 24;
         internal static int Biome = -1;
@@ -27,9 +26,8 @@ namespace MW2
 
         internal static void Apply()
         {
-            Enabled = DamageMarks = FootDust = PantherGeometry = false;
+            Enabled = DamageMarks = FootDust = false;
             Shader.SetGlobalFloat("_Mw2HideMountains", 0);
-            Shader.SetGlobalFloat("_Mw2RemodelEnabled",0);
             Shader.SetGlobalFloat("_Mw2MountainDetailEnabled", 0);
             if (mountainDetail != null) UnityEngine.Object.Destroy(mountainDetail);
             mountainDetail = null;
@@ -50,8 +48,6 @@ namespace MW2
                 Enabled = Flag(root, "enabled", true);
                 if (!Enabled) return;
                 Shader.SetGlobalFloat("_Mw2HideMountains", 1);
-                PantherGeometry = Flag(Section(root,"models"),"panther",false);
-                Shader.SetGlobalFloat("_Mw2RemodelEnabled",PantherGeometry ? 1 : 0);
                 var skySettings = Section(root,"sky");
                 Shader.SetGlobalVector("_Mw2SolarParams",new Vector4(Number(skySettings,"sunSize",3.5f,1,8),0,0,0));
                 string panoramaPath = Mw2Mods.Resolve("graphics/sky/mountain-panorama.png");
@@ -112,9 +108,8 @@ namespace MW2
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is Formats.MiniJson.Error)
             {
-                Enabled = DamageMarks = FootDust = PantherGeometry = false;
+                Enabled = DamageMarks = FootDust = false;
                 Shader.SetGlobalFloat("_Mw2HideMountains", 0);
-                Shader.SetGlobalFloat("_Mw2RemodelEnabled",0);
                 terrain?.Dispose(); terrain = null;
                 Shader.SetGlobalVector("_Mw2RemasterGlass", Vector4.zero);
                 Shader.SetGlobalVector("_Mw2RemasterTerrain", Vector4.zero);
