@@ -37,6 +37,8 @@ namespace MW2
         public bool MascActive;
         [Tooltip("Mission gravity from PLNT, units/tick squared.")]
         public float PlanetGravity = 0.0296f;
+        [Tooltip("Jump jet climb damping divisor from PLNT +0x20 (_DAT_10099fe8).")]
+        public float PlanetJumpDrag = 100000f;
         int _lastMascCheck;
 
         [Header("Read-only")]
@@ -97,7 +99,7 @@ namespace MW2
             _flightPitch = 0;
             var position = transform.position;
             float heading = transform.eulerAngles.y;
-            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp) { Gravity = PlanetGravity,
+            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp) { Gravity = PlanetGravity, JumpClimbDrag = PlanetJumpDrag,
                 X = position.x / PolyModel.UnitsToMeters, Y = position.y / PolyModel.UnitsToMeters,
                 Z = position.z / PolyModel.UnitsToMeters, Heading = heading };
             JumpFuel = _motion.JumpFuel;
@@ -140,6 +142,7 @@ namespace MW2
             _animator.ExternalClock = true;
             _motion = new MechMotion(WalkingMp, 0, JumpMp);
             _motion.Gravity = PlanetGravity;
+            _motion.JumpClimbDrag = PlanetJumpDrag;
             var p = transform.position;
             _motion.X = p.x / PolyModel.UnitsToMeters;
             _motion.Y = p.y / PolyModel.UnitsToMeters;
@@ -221,6 +224,18 @@ namespace MW2
                 Destroy(_jetSound);
                 _jetSound = null;
             }
+            // Mech_UpdateControl 0x1003a449 -> 0x10032adc: every update in state 2 with jets held and fuel left after this
+            // update's use, effect 0x19 (the jet flame, 72 ticks) starts on POFO sections 6 and 7 through
+            // Effect_StartAtShooter 0x10011e79, placed once at the node (0x1006df1d) and left behind as the mech moves.
+            if (JumpMp > 0 && _motion.JumpInput && _motion.JumpFuel > 0 && Mw2Effects.Instance != null &&
+                TryGetComponent<Mw2WeaponMounts>(out var jetMounts))
+            {
+                for (int section = 6; section <= 7; section++)
+                {
+                    var jet = jetMounts.MuzzleNode(section);
+                    if (jet != null) Mw2Effects.Instance.Spawn(0x19, jet.position, null, jet);
+                }
+            }
             // Mech_UpdateControl 0x1003a449: only the player's active MASC checks once after >181 ticks
             // with foot-contact flag 2. RandomInt(60) == 12 adds half the current heat and powers MASC off.
             if (KeyboardControl && _motion.MascActive && _animator.FootContact &&
@@ -253,6 +268,13 @@ namespace MW2
                 combat.AddJumpHeat(_motion.GeneratedJumpHeat);
                 if (landingDamage > 0) combat.ApplyLandingDamage(landingDamage);
             }
+
+            // Mech_UpdatePhysics 0x1003880d: feet more than [0x380] (MGEO[0]) above the ground clear +0x80 flag 1 (and set 4);
+            // Mech_UpdateControl 0x1003a449 clears flags 1 and 4 while the jets burn with fuel left. Both run after the
+            // ANIM tasks of the frame, so the legs freeze in the pose they had when the jets fired or the mech left the ground.
+            float legOffset = TryGetComponent<Mw2MechCombat>(out var legs) ? legs.OriginHeight / PolyModel.UnitsToMeters : 0f;
+            if (_motion.Y - _groundUnits > legOffset || (JumpMp > 0 && _motion.JumpInput && _motion.JumpFuel > 0))
+                _animator.HoldPose();
 
             bool updateGait = !isDead || !landedCombat.DeathControlFinished;
             if (updateGait)

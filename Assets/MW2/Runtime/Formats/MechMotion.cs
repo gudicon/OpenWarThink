@@ -55,6 +55,9 @@ namespace MW2.Formats
         const float MpToSpeed = 105.49f;                    // _DAT_10087e10: walking MP -> max speed scale
         const float SpeedFootContactTicks = 90.5f;          // 0x42b50000, set while a foot is planted
         public float Gravity = 0.0296f;                     // _DAT_10090148, set from PLNT at mission load
+        /// <summary>_DAT_10099fe8: divisor of the climb damping, PLNT +0x20 when above zero (0x10070e92), else 100000.
+        /// The climb speed tends to JumpClimbDrag / 3620 units per tick whatever the thrust.</summary>
+        public float JumpClimbDrag = 100000f;
         const float JumpThrustPerMp = 0.1184f;              // _DAT_10087e30
         const int FullJumpFuel = 0x712;                     // mech +0xdf4, in ticks
         const float JumpHeatPerTick = 3f * 0.005859375f;     // 0x1003a449: [0x37e] * _DAT_10087fbc
@@ -217,7 +220,8 @@ namespace MW2.Formats
             if (firingJets)
             {
                 Airborne = true;
-                if (VelY > 0) accelY += ((Gravity - thrust) * 3620f * VelY) / 100000f;
+                // _DAT_10087f58 = 3620; the divisor _DAT_10099fe8 comes from the planet.
+                if (VelY > 0) accelY += ((Gravity - thrust) * 3620f * VelY) / JumpClimbDrag;
                 accelY += thrust;
                 if (TurnInput == 0f && (JumpLeft || JumpRight || JumpForward || JumpBackward))
                 {

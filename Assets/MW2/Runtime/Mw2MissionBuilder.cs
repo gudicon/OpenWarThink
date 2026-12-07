@@ -386,7 +386,7 @@ namespace MW2
                         careerUnit.CareerUnit = playerMekData != null;
                     }
                 }
-                if (player.TryGetComponent<Mw2MechController>(out var playerController)) playerController.PlanetGravity = mission.Gravity;
+                if (player.TryGetComponent<Mw2MechController>(out var playerController)) { playerController.PlanetGravity = mission.Gravity; playerController.PlanetJumpDrag = mission.JumpClimbDrag; }
                 if (player.TryGetComponent<Mw2MechCombat>(out var playerCombat))
                 {
                     playerCombat.SourceFile = "userstar";
@@ -940,6 +940,7 @@ namespace MW2
                         controller.KeyboardControl = false;
                         controller.FollowCamera = false;
                         controller.PlanetGravity = mission.Gravity;
+                        controller.PlanetJumpDrag = mission.JumpClimbDrag;
                         if (mekBytes != null)
                         {
                             controller.WalkingMp = System.BitConverter.ToInt32(mekBytes, 4);

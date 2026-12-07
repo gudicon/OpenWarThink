@@ -388,6 +388,9 @@ namespace MW2.Formats
         public bool HasPlanet;
         public float Gravity = 0.0296f;
         public int Temperature;
+        /// <summary>World_LoadChunks 0x10070e92: PLNT body +0x20, when above zero, goes to _DAT_10099fe8 (built-in 100000),
+        /// the divisor of the jump jets' climb damping in Mech_UpdatePhysics 0x1003880d. Most planets use 50000.</summary>
+        public float JumpClimbDrag = 100000f;
         /// <summary>World_LoadChunks 0x10070e92: PLNT body +0x30 is tested for zero and stored in
         /// DAT_100a6bc4; a zero marks an atmosphere hostile to ejection.</summary>
         public bool HostileAtmosphere;
@@ -449,6 +452,8 @@ namespace MW2.Formats
                         HasPlanet = true;
                         Gravity = 0.0296f * BitConverter.ToInt32(d, b) / 65536f;
                         Temperature = BitConverter.ToInt32(d, b + 0x1c);
+                        int climbDrag = BitConverter.ToInt32(d, b + 0x20);
+                        if (climbDrag > 0) JumpClimbDrag = climbDrag;
                         HostileAtmosphere = BitConverter.ToInt32(d, b + 0x30) == 0;
                         // World_LoadChunks 0x10070e92: DAT_1008eb78 = (PLNT +0x38 == 0), explosion sun flashes allowed.
                         if (len >= 0x3c) ExplosionFlashes = BitConverter.ToInt32(d, b + 0x38) == 0;

@@ -109,13 +109,24 @@ namespace MW2
             Tick((int)_clock);
         }
 
-        /// <summary>Advances all animation tasks to game clock <paramref name="now"/> (ticks).</summary>
+        /// <summary>
+        /// Clears the running flag 1 of +0x80, as Mech_UpdatePhysics 0x1003880d does while the feet are more than [0x380]
+        /// above the ground and Mech_UpdateControl 0x1003a449 while the jump jets burn. The tasks then hold their pose:
+        /// the next update only the master task sets the flag again, after the others have already skipped.
+        /// </summary>
+        public void HoldPose() => _state.Flags &= ~MechAnimState.FlagRunning;
+
+        /// <summary>
+        /// Advances all animation tasks to game clock <paramref name="now"/> (ticks). The original queue
+        /// (FUN_1006805a) adds each TSK task at the head of its list and TaskQueue_RunDue 0x10068235 walks it from the
+        /// head, so the tasks run in reverse TSK order and the master task (listed first) runs last.
+        /// </summary>
         public void Tick(int now)
         {
             if (_tasks.Count == 0) return;
             _state.TargetState = TargetState;
             _state.Gait = Gait;
-            foreach (var task in _tasks) task.Update(now);
+            for (int i = _tasks.Count - 1; i >= 0; i--) _tasks[i].Update(now);
         }
     }
 }
