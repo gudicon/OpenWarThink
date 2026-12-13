@@ -22,9 +22,35 @@ float _Mw2PointCountModern;    // point lights this lighting uses (the original'
 
 // The reflection probe (Mw2GraphicsDepth): a cube of the world around the camera, its mips blurred for rough surfaces.
 // While the probe itself is drawn (_Mw2EnvPass = 1) the cockpit shell stays out of it.
-samplerCUBE _Mw2EnvCube;
-float4 _Mw2EnvParams;          // x = 1 while the cube is ready, y = its last mip level
+// The previous cube is read with the cube's own sampler, so it adds no sampler to the heavy variants (DX11: 16).
+UNITY_DECLARE_TEXCUBE(_Mw2EnvCube);
+UNITY_DECLARE_TEXCUBE_NOSAMPLER(_Mw2EnvCubePrev);
+float4 _Mw2EnvParams;          // x = 1 while the cube is ready, y = its last mip level, z = share of the new cube
+float4 _Mw2EnvPos, _Mw2EnvPrevPos; // xyz = where the cube / the previous cube was taken, w = parallax radius (0 = none)
 float _Mw2EnvPass;
+
+// Parallax correction: the cube shows the world from the point it was taken at, not from the surface. Assume the world
+// stands on a sphere of radius w around that point, find where the reflected ray from the surface meets it and look up
+// the cube along the direction from the capture point to there. A surface outside the sphere keeps the plain ray.
+float3 Mw2EnvDir(float3 worldPos, float3 r, float4 capture)
+{
+    if (capture.w <= 0) return r;
+    float3 d = worldPos - capture.xyz;
+    float c = dot(d, d) - capture.w * capture.w;
+    if (c >= 0) return r;
+    float b = dot(d, r);
+    float t = -b + sqrt(b * b - c);
+    return d + r * t;
+}
+
+// The world seen along r from worldPos: the new cube blended over the previous one while the next is drawn.
+float3 Mw2EnvSample(float3 worldPos, float3 r, float lod)
+{
+    float3 now = UNITY_SAMPLE_TEXCUBE_LOD(_Mw2EnvCube, Mw2EnvDir(worldPos, r, _Mw2EnvPos), lod).rgb;
+    if (_Mw2EnvParams.z >= 0.999) return now;
+    float3 before = UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(_Mw2EnvCubePrev, _Mw2EnvCube, Mw2EnvDir(worldPos, r, _Mw2EnvPrevPos), lod).rgb;
+    return lerp(before, now, saturate(_Mw2EnvParams.z));
+}
 
 // The sun's shadow map of the mod (Mw2Graphics: an orthographic camera along light slot A renders the depth of the world
 // with MW2/Depth): the distance along the light divided by the camera's far plane, 1 where nothing stands.
@@ -171,7 +197,7 @@ float3 Mw2ModernLight(float3 albedo, float3 n, float3 worldPos, float4 surface, 
     float nv = saturate(dot(n, V));
     float3 r = reflect(-V, n);
     // With the probe the world itself (already through the live palette, so no fade factor); without it a sky gradient.
-    float3 env = _Mw2EnvParams.x > 0.5 && _Mw2EnvPass < .5 ? texCUBElod(_Mw2EnvCube, float4(r, rough * (1.7 - .7 * rough) * _Mw2EnvParams.y)).rgb
+    float3 env = _Mw2EnvParams.x > 0.5 && _Mw2EnvPass < .5 ? Mw2EnvSample(worldPos, r, rough * (1.7 - .7 * rough) * _Mw2EnvParams.y)
                                        : lerp(below, _Mw2FogColor.rgb, smoothstep(-0.2, 0.4, r.y)) * fade;
     if (linearMaterial) env = GammaToLinearSpace(max(env, 0));
     float3 fr = f0 + (max(1 - rough, f0) - f0) * pow(1 - nv, 5);

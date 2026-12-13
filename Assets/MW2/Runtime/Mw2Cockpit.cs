@@ -219,16 +219,35 @@ namespace MW2
                 }
             }
             var rotation = CockpitRotation();
+            var position = Eye.position;
             if (IsPlayer && Mw2Input.Loaded)
             {
                 int now = CameraTicks();
-                if (!_cockpitLookActive) { _cockpitLook.Enter(now); _cockpitLookActive = true; }
+                // Entering the cockpit mode from another one (DAT_10090300 != 0) clears the eye jolt (FUN_10022e55).
+                if (!_cockpitLookActive) { _cockpitLook.Enter(now); _cockpitLookActive = true; _eyeJolt.Clear(); _lastViewValid = false; }
                 _cockpitLook.Step(Mw2Input.System, now);
                 // FUN_10023d89 adds pilot pitch/yaw to the eye angles without turning torso or weapons.
                 var angles = rotation.eulerAngles;
-                rotation = Quaternion.Euler(angles.x + _cockpitLook.Pitch, angles.y + _cockpitLook.Yaw, angles.z);
+                var view = new Vector3(angles.x + _cockpitLook.Pitch, angles.y + _cockpitLook.Yaw, angles.z);
+                // 0x10022b1a: while a jolt plays the camera is this view plus its offsets (world units, degrees).
+                // Key 0 starts from the last drawn camera minus this view; with no jolt playing that is last
+                // frame's view, so the port keeps it (angle differences wrapped into +-180).
+                var start = _lastViewValid ? (_lastViewPosition - position) / U : Vector3.zero;
+                var startAngles = _lastViewValid
+                    ? new Vector3(Mathf.DeltaAngle(view.x, _lastViewAngles.x), Mathf.DeltaAngle(view.y, _lastViewAngles.y),
+                        Mathf.DeltaAngle(view.z, _lastViewAngles.z))
+                    : Vector3.zero;
+                _lastViewPosition = position;
+                _lastViewAngles = view;
+                _lastViewValid = true;
+                if (_eyeJolt.Step(now, _camDt, start.x, start.y, start.z, startAngles.x, startAngles.y, startAngles.z))
+                {
+                    position += new Vector3(_eyeJolt.X, _eyeJolt.Y, _eyeJolt.Z) * U;
+                    view += new Vector3(_eyeJolt.Pitch, _eyeJolt.Yaw, _eyeJolt.Roll);
+                }
+                rotation = Quaternion.Euler(view.x, view.y, view.z);
             }
-            cam.transform.SetPositionAndRotation(Eye.position, rotation);
+            cam.transform.SetPositionAndRotation(position, rotation);
             float horizontal = 2f * Mathf.Atan(1f / Zoom) * Mathf.Rad2Deg;
             cam.fieldOfView = Camera.HorizontalToVerticalFieldOfView(horizontal, cam.aspect);
             cam.nearClipPlane = 0.3f;

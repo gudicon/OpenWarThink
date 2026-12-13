@@ -26,14 +26,20 @@ namespace MW2
         static readonly int ViewParamsId = Shader.PropertyToID("_Mw2ViewParams");
         static readonly int ViewSurfaceId = Shader.PropertyToID("_Mw2ViewSurface");
         static readonly int EnvCubeId = Shader.PropertyToID("_Mw2EnvCube");
+        static readonly int EnvCubePrevId = Shader.PropertyToID("_Mw2EnvCubePrev");
+        static readonly int EnvPosId = Shader.PropertyToID("_Mw2EnvPos");
+        static readonly int EnvPrevPosId = Shader.PropertyToID("_Mw2EnvPrevPos");
         static readonly int EnvParamsId = Shader.PropertyToID("_Mw2EnvParams");
         static readonly int EnvPassId = Shader.PropertyToID("_Mw2EnvPass");
 
         Camera _sun, _view, _env;
-        RenderTexture _sunMap, _viewDepth, _viewSurface, _envShown, _envDrawn;
+        RenderTexture _sunMap, _viewDepth, _viewSurface, _envShown, _envDrawn, _envPrev;
         readonly RenderBuffer[] _viewTargets = new RenderBuffer[2];
         int _envFace;
-        Vector3 _envCapturePosition;
+        Vector3 _envCapturePosition, _envShownPosition, _envPrevPosition;
+        /// <summary>Checks that compare two frames hold the probe: no new faces, no cross-fade progress.</summary>
+        internal static bool HoldEnv;
+        bool _envReady, _envHasPrev;
         Shader _shader;
 
         /// <summary>Creates the host once; it stays for the whole run and draws only while the lighting is on.</summary>
@@ -151,20 +157,30 @@ namespace MW2
             Shader.SetGlobalVector(EnvParamsId, Vector4.zero);
             if (_envShown != null) { _envShown.Release(); Destroy(_envShown); _envShown = null; }
             if (_envDrawn != null) { _envDrawn.Release(); Destroy(_envDrawn); _envDrawn = null; }
+            if (_envPrev != null) { _envPrev.Release(); Destroy(_envPrev); _envPrev = null; }
             _envFace = 0;
+            _envReady = false;
+            _envHasPrev = false;
         }
 
         /// <summary>The reflection probe: q.ProbeFacesPerFrame faces into the cube being drawn; when all six are there it
-        /// gets its mips and becomes the one the shaders read. The cockpit shell stays out (_Mw2EnvPass).</summary>
+        /// gets its mips and becomes the one the shaders read. The cockpit shell stays out (_Mw2EnvPass).
+        /// The cube shown before stays as _Mw2EnvCubePrev and the shaders cross-fade from it to the new one while the next
+        /// cube is drawn (_Mw2EnvParams.z = share of the new one, grows with the faces drawn), so a new cube never pops in.
+        /// _Mw2EnvPos / _Mw2EnvPrevPos: where each cube was taken and the parallax radius (q.ProbeParallax).</summary>
         void DrawEnv(Camera cam, GraphicsQuality q)
         {
+            if (HoldEnv && _envReady) return;
             int size = q.ProbeResolution;
             if (_envShown != null && _envShown.width != size) DropEnv();
             if (_envShown == null)
             {
                 _envShown = MakeCube(size);
                 _envDrawn = MakeCube(size);
+                _envPrev = MakeCube(size);
                 _envFace = 0;
+                _envReady = false;
+                _envHasPrev = false;
             }
             if (_env == null) _env = MakeCamera("MW2 reflection probe");
             _env.CopyFrom(cam);
@@ -187,9 +203,36 @@ namespace MW2
             {
                 _envFace = 0;
                 _envDrawn.GenerateMips();
-                var t = _envShown; _envShown = _envDrawn; _envDrawn = t;
+                // Three distinct cubes rotate: shown -> previous, drawn -> shown, previous -> drawn next. Until a second
+                // cube exists the first one is shown as its own previous (the unused cube is drawn next).
+                if (!_envReady)
+                {
+                    var unused = _envShown;
+                    _envShown = _envDrawn;
+                    _envDrawn = unused;
+                    _envPrevPosition = _envCapturePosition;
+                    _envHasPrev = false;
+                }
+                else
+                {
+                    var spare = _envPrev;
+                    _envPrev = _envShown;
+                    _envPrevPosition = _envShownPosition;
+                    _envShown = _envDrawn;
+                    _envDrawn = spare;
+                    _envHasPrev = true;
+                }
+                _envShownPosition = _envCapturePosition;
+                _envReady = true;
                 Shader.SetGlobalTexture(EnvCubeId, _envShown);
-                Shader.SetGlobalVector(EnvParamsId, new Vector4(1f, Mathf.Log(size, 2) - 1f, 0, 0));
+                Shader.SetGlobalTexture(EnvCubePrevId, _envHasPrev ? _envPrev : _envShown);
+            }
+            if (_envReady)
+            {
+                float radius = Mathf.Max(0f, q.ProbeParallax);
+                Shader.SetGlobalVector(EnvPosId, new Vector4(_envShownPosition.x, _envShownPosition.y, _envShownPosition.z, radius));
+                Shader.SetGlobalVector(EnvPrevPosId, new Vector4(_envPrevPosition.x, _envPrevPosition.y, _envPrevPosition.z, radius));
+                Shader.SetGlobalVector(EnvParamsId, new Vector4(1f, Mathf.Log(size, 2) - 1f, q.ProbeFacesPerFrame >= 6 ? 1f : _envFace / 6f, 0));
             }
         }
 

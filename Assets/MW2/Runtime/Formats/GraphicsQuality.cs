@@ -31,7 +31,9 @@ namespace MW2.Formats
     ///   surfaces "units", "structures", "ground", each { "metallic" 0..1, "roughness" 0.05..1 }, "cockpit" (the same
     ///   and "light" 0..1: the frame of the cockpit seen from inside is lit like the world, keeping that much of the
     ///   original's flat full shade), "probe" { "enabled",
-    ///   "resolution" 64..1024, "facesPerFrame" 1..6 } (a reflection probe at the camera: the world seen in the surfaces)
+    ///   "resolution" 64..1024, "facesPerFrame" 1..6, "parallaxMetres" 0..1000 } (a reflection probe at the camera: the
+    ///   world seen in the surfaces; reflections are corrected as if the world stood on a sphere of that radius around
+    ///   the point the cube was taken at, 0 = no correction)
     ///   and "lights" { "intensity" 0..8, "range" 0.05..2, "always" } (the original's point lights of shots and
     ///   explosions with a soft falloff; range is a factor on their cube size; "always" makes them also when Multiple
     ///   Lights is off, for this lighting only), "rays" { "intensity" 0..4, "decay" 0.8..1, "length" 0.1..1 } (sun rays
@@ -73,6 +75,7 @@ namespace MW2.Formats
         public float ContactShadows, ContactLength = 1.5f;
         public bool Probe = true;
         public int ProbeResolution = 256, ProbeFacesPerFrame = 1;
+        public float ProbeParallax = 80f;
         public float LightsIntensity = 1.5f, LightsRange = 0.2f;
         public bool LightsAlways = true;
         public float RaysIntensity, RaysDecay = 0.96f, RaysLength = 0.6f;
@@ -394,7 +397,8 @@ namespace MW2.Formats
                         ProbeResolution = pow;
                         break;
                     case "facesperframe": ProbeFacesPerFrame = (int)Math.Round(Number(key + ".facesPerFrame", pair.Value, 1, 6, 1)); break;
-                    default: Warnings.Add($"unknown name \"{key}.{pair.Key}\" (known: enabled, resolution, facesPerFrame)"); break;
+                    case "parallaxmetres": ProbeParallax = Number(key + ".parallaxMetres", pair.Value, 0, 1000, 80); break;
+                    default: Warnings.Add($"unknown name \"{key}.{pair.Key}\" (known: enabled, resolution, facesPerFrame, parallaxMetres)"); break;
                 }
         }
 

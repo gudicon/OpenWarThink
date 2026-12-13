@@ -26,6 +26,23 @@ namespace MW2
 
         readonly CockpitLook _cockpitLook = new CockpitLook();
         bool _cockpitLookActive;
+        readonly EyeJolt _eyeJolt = new EyeJolt();
+        Vector3 _lastViewPosition, _lastViewAngles; // the cockpit view drawn last frame, before the jolt
+        bool _lastViewValid;
+
+        /// <summary>
+        /// Mech_LandingSound 0x10032c4e -> FUN_10032cfb 0x10032cfb: the player's touchdown below -5.384613 units/tick
+        /// jolts the eye with (0, -vy, 0), unless the player's game piece is destroyed (+0x14 bit 2, Mech_Destroy
+        /// 0x10035ef6) or a jolt is already playing. Started in any camera mode; only the cockpit mode plays it.
+        /// </summary>
+        public void LandingJolt(float velY)
+        {
+            if (!IsPlayer || (_combat != null && _combat.Destroyed) || _eyeJolt.Active) return;
+            _eyeJolt.Jolt(0f, -velY, 0f);
+        }
+
+        /// <summary>The eye jolt of the cockpit camera (0x10022b1a), for checks.</summary>
+        internal EyeJolt EyeJolt => _eyeJolt;
 
         bool _external;                 // DAT_10090300 == 1 last update
         bool _deathCamera;              // DAT_100ad360

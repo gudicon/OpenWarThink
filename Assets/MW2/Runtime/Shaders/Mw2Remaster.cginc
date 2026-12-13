@@ -379,7 +379,7 @@ float3 Mw2ArmoredGlass(float3 n, float3 worldPos, float cloudShadow)
     // IOR ~1.52, restrained grazing reflection. Solid tinted glazing preserves window silhouette.
     float fresnel = .043 + .55 * pow(1-saturate(dot(n,V)),5);
     float3 env = _Mw2EnvParams.x>.5 && _Mw2EnvPass<.5
-        ? texCUBElod(_Mw2EnvCube,float4(r,rough*(1.7-.7*rough)*_Mw2EnvParams.y)).rgb
+        ? Mw2EnvSample(worldPos,r,rough*(1.7-.7*rough)*_Mw2EnvParams.y)
         : lerp(_Mw2Ambient.rgb,_Mw2FogColor.rgb,saturate(r.y*.5+.5))*fade;
     bool linearMaterial = _Mw2RemasterLighting.z > .5;
     // glass.sky (w): the glass takes the light of the sky (Mw2ModernSkyLight: the mission's ambient slot and the fog

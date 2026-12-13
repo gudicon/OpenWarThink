@@ -25,6 +25,7 @@ namespace MW2
             var args = Environment.GetCommandLineArgs();
             int at = Array.IndexOf(args, "--remaster-validation");
             if (at < 0 || at+1 >= args.Length) return;
+            Application.runInBackground = true; // an unfocused Player stops updating and the check would hang
             var tool = new GameObject("Remaster validation").AddComponent<Mw2RemasterValidation>();
             tool.folder = Path.GetFullPath(args[at+1]);
         }
@@ -119,6 +120,9 @@ namespace MW2
                 if (originalPbr.w > .5f)
                 {
                     Pose(unit,bounds,45,1.25f);
+                    // The four captures are compared pixel by pixel: hold the reflection probe so its cross-fade does
+                    // not move between them (parts outside the albedo review still reflect it).
+                    Mw2GraphicsDepth.HoldEnv = true;
                     var litPbr = Capture(name+"-original-pbr-on");
                     Shader.SetGlobalVector("_Mw2OriginalMechPbr",Vector4.zero);
                     var litOriginal = Capture(name+"-original-pbr-off");
@@ -127,6 +131,7 @@ namespace MW2
                     Shader.SetGlobalVector("_Mw2OriginalMechPbr",originalPbr);
                     var albedoPbr = Capture(name+"-pbr-albedo");
                     Shader.SetGlobalFloat("_Mw2MechAddressReview",0);
+                    Mw2GraphicsDepth.HoldEnv = false;
                     long albedoDifference=0,litDifference=0;
                     for(int pixel=0;pixel<albedoPbr.Length;pixel++)
                     {

@@ -259,8 +259,13 @@ namespace MW2
             bool deadCollision = Collisions && !_fall.Frozen && _wallHit && isDead;
             // 0x1003880d -> 0x10032c4e: a descent below -5.384613 units/tick plays the touchdown, MECMTNSF (0xfb) down to
             // -16.153839 and MECMTNHD (0xfa) below it, at half volume in the cockpit.
-            if (wasAirborne && !_motion.Airborne && landingSpeed < -5.384613f && !deadLanding && audio != null)
-                audio.Play(landingSpeed >= -16.153839f ? 0xfb : 0xfa, transform.position, false, 100, Mw2Cockpit.PlayerInCockpit);
+            // The same function first jolts the player's eye (FUN_10032cfb): the dip and nod after a drop or a jump.
+            if (wasAirborne && !_motion.Airborne && landingSpeed < -5.384613f && !deadLanding)
+            {
+                if (TryGetComponent<Mw2Cockpit>(out var joltCockpit)) joltCockpit.LandingJolt(landingSpeed);
+                if (audio != null)
+                    audio.Play(landingSpeed >= -16.153839f ? 0xfb : 0xfa, transform.position, false, 100, Mw2Cockpit.PlayerInCockpit);
+            }
             if (KeyboardControl) WallBump(audio, impactSpeed);
             if (_wallHit && TryGetComponent<Mw2MechCombat>(out var impacted)) ApplyImpact(impacted);
             if (TryGetComponent<Mw2MechCombat>(out var combat))
