@@ -354,7 +354,7 @@ namespace MW2
             foreach (var gt in Mw2Destructible.All)
             {
                 if (n >= bits.Length) break;
-                if (bits[n++] && gt != null && !gt.Destroyed) gt.ApplyDamage(float.MaxValue / 4f, null);
+                if (bits[n++] && gt != null && !gt.Destroyed) gt.NetDestroy();
             }
         }
 

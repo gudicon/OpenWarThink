@@ -212,12 +212,12 @@ namespace MW2
             var previous = _pool.Previous(_slot);
             var from = new Vector3(previous.X, previous.Y, previous.Z) * Units;
             _pool.Advance(_slot, new AiLeadPoint.Vector(pos.x / Units, pos.y / Units, pos.z / Units));
-            if (_proximity) { Burst(pos); return; }
+            if (_proximity) { Burst(pos, dt); return; }
             var step = pos - from;
             float length = step.magnitude;
             if (length > 1e-5f && _owner != null && _owner.FirstHit(from, step / length, length, out var hit))
             {
-                Hit(hit.point, hit.collider.GetComponentInParent<Mw2MechCombat>(), hit.collider.GetComponentInParent<Mw2Destructible>(), hit.collider);
+                Hit(hit.point, hit.collider.GetComponentInParent<Mw2MechCombat>(), hit.collider.GetComponentInParent<Mw2Destructible>(), hit.collider, dt);
                 return;
             }
             var next = pos + (_velocity + _accel * (dt * 0.5f)) * (dt * Units);
@@ -233,7 +233,7 @@ namespace MW2
                 var point = pos;
                 if (Mathf.Abs(step.y) >= 1e-7f * Units)
                     point = Vector3.LerpUnclamped(from, pos, (ground - from.y) / step.y);
-                Hit(point, null, null, null);
+                Hit(point, null, null, null, dt);
                 return;
             }
             if (_life < 1) { Retire(); return; }
@@ -257,12 +257,13 @@ namespace MW2
             _accel = d - _velocity.normalized;
         }
 
-        void Burst(Vector3 point)
+        void Burst(Vector3 point, int dt)
         {
             var unit = _homing != null && !_homing.Destroyed ? _homing : null;
             int flags = 0;
             if (unit != null)
             {
+                JoltPlayer(unit, dt);
                 if ((_def.Flags & 0x80) != 0) MarkNarc(unit);
                 if (_def.HeatToTarget != 0f) unit.AddHeat(_def.HeatToTarget);
                 flags = 0x100 | (unit.IsPlayer ? 0x4000 : 0);
@@ -285,8 +286,21 @@ namespace MW2
             else if (voice != null && unit.IsPlayer) voice.Computer(0x25);
         }
 
-        void Hit(Vector3 point, Mw2MechCombat unit, Mw2Destructible structure, Collider part)
+        /// <summary>
+        /// Shot_Move 0x10010f40 (call at 0x10011625): a shot that hits a part of the player's unit jolts the player's eye
+        /// (Eye_Jolt 0x10032cfb) along the shot's velocity after this frame's Motion_Integrate, which the original runs
+        /// before it handles the hit.
+        /// </summary>
+        void JoltPlayer(Mw2MechCombat unit, int dt)
         {
+            if (unit == null || !unit.IsPlayer || !unit.TryGetComponent<Mw2Cockpit>(out var cockpit)) return;
+            var v = _velocity + _accel * dt;
+            cockpit.Jolt(v.x, v.y, v.z);
+        }
+
+        void Hit(Vector3 point, Mw2MechCombat unit, Mw2Destructible structure, Collider part, int dt)
+        {
+            JoltPlayer(unit, dt);
             Mw2RemasterEffects.Impact(point, -_velocity, part, _def.Name);
             var effects = Mw2Effects.Instance;
             // Shot_Move 0x10010f40: a detached model (flags 0x50) sends the weapon's +0x54 damage
@@ -299,7 +313,7 @@ namespace MW2
                 unit.ApplyDamage(_def.Damage, point, point - _velocity.normalized * 10f, _owner, part);
                 if (_def.HeatToTarget != 0f) unit.AddHeat(_def.HeatToTarget);
             }
-            else if (structure != null) structure.ApplyDamage(_def.Damage, _owner);
+            else if (structure != null) structure.ApplyDamage(_def.Damage, _owner, point);
             // 0x10011d40 -> 0x10011ea8: impact effect +0x14 with the hit flags (0x100 unit, 0x4000 the player, 0x200
             // building, 0x400 ground or other scenery).
             int flags = unit != null ? 0x100 | (unit.IsPlayer ? 0x4000 : 0) : structure != null ? 0x200 : debrisHit ? 0 : 0x400;

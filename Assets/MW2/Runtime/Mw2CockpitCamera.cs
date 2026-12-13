@@ -31,14 +31,22 @@ namespace MW2
         bool _lastViewValid;
 
         /// <summary>
-        /// Mech_LandingSound 0x10032c4e -> FUN_10032cfb 0x10032cfb: the player's touchdown below -5.384613 units/tick
-        /// jolts the eye with (0, -vy, 0), unless the player's game piece is destroyed (+0x14 bit 2, Mech_Destroy
-        /// 0x10035ef6) or a jolt is already playing. Started in any camera mode; only the cockpit mode plays it.
+        /// Mech_LandingSound 0x10032c4e -> Eye_Jolt 0x10032cfb: the player's touchdown below -5.384613 units/tick jolts
+        /// the eye with (0, -vy, 0).
         /// </summary>
-        public void LandingJolt(float velY)
+        public void LandingJolt(float velY) => Jolt(0f, -velY, 0f);
+
+        /// <summary>
+        /// Eye_Jolt 0x10032cfb for the player's camera, with a direction in world axes (any length): skipped when the
+        /// player's game piece is destroyed (+0x14 bit 2, Mech_Destroy 0x10035ef6) or a jolt is already playing. Started
+        /// in any camera mode; only the cockpit mode plays it. Callers: landing (0x10032c4e), a bump in the cockpit
+        /// (0x1003880d, the contact normal DAT_100a66fc) and a shot hitting the player (Shot_Move 0x10010f40, the shot's
+        /// velocity after the frame's integration).
+        /// </summary>
+        public void Jolt(float x, float y, float z)
         {
             if (!IsPlayer || (_combat != null && _combat.Destroyed) || _eyeJolt.Active) return;
-            _eyeJolt.Jolt(0f, -velY, 0f);
+            _eyeJolt.Jolt(x, y, z);
         }
 
         /// <summary>The eye jolt of the cockpit camera (0x10022b1a), for checks.</summary>

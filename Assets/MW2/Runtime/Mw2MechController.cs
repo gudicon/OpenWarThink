@@ -509,8 +509,11 @@ namespace MW2
             _bumped = true;
             // Mech_UpdatePhysics 0x1003880d: FUN_10022122 tells the other player about the contact, once per contact in the cockpit.
             if (speed > 2f && _wallUnit != null && Mw2MechCombat.NetGame && Mw2NetGame.Instance != null) Mw2NetGame.Instance.SendCollision(_wallUnit, _wallNormal, _preCollisionVelocity);
-            if (speed <= 2f || audio == null) return;
-            audio.Play(_wallHitUnit ? 0x105 : 0xfa, transform.position, true, (int)(200f * Mathf.Min(speed, 150f) / 150f));
+            if (speed <= 2f) return;
+            if (audio != null)
+                audio.Play(_wallHitUnit ? 0x105 : 0xfa, transform.position, true, (int)(200f * Mathf.Min(speed, 150f) / 150f));
+            // 0x1003880d (call at 0x100394ce): right after that sound the eye jolts along the contact normal DAT_100a66fc.
+            if (TryGetComponent<Mw2Cockpit>(out var cockpit)) cockpit.Jolt(_wallNormal.x, _wallNormal.y, _wallNormal.z);
         }
 
         float Collide(float oldX, float oldY, float oldZ)

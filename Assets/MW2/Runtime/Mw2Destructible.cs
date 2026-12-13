@@ -34,6 +34,7 @@ namespace MW2
         [Tooltip("The transform of the intact model's mesh; null when the node shows no model (FUN_1005fc1d gives 0).")]
         public Transform BoundsFrame;
         public float Strength = 25;
+        public int ModelType;           // OBJ flags & 0xf0 of the GT node (model +2), 0xb0 = falls at any damage
         public bool Destroyed;
         [Tooltip("GT +2: the replacement object, hidden until destruction (FUN_1005f27b 0x1005f27b).")]
         public Transform Replacement;
@@ -49,18 +50,47 @@ namespace MW2
 
         /// <summary>
         /// Building_Damage 0x10013010: a destroyed GT (+0 & 4) or one whose strength +8 is 0 takes no damage; otherwise
-        /// +8 -= _ftol(damage) (0x100865dc, truncation toward zero), and at 0 or below it is destroyed. Area damage
-        /// (0x10012d1a) passes ticks * damage per tick every update, so a fraction below 1 does nothing, as in the
-        /// original. Not ported: a node whose type (+2 & 0xf0) is 0xb0 drops to 0 at any hit and uses impact effect 0xd.
+        /// +8 -= _ftol(damage) (0x100865dc, truncation toward zero), or +8 = 0 at once when the damaged model's type
+        /// (+2 & 0xf0) is 0xb0; at 0 or below it is destroyed and Effect_StartAt 0x10011e0b starts at
+        /// <paramref name="point"/> effect 0xd (type 0xb0) or 3 then 0x20b (explosion, then debris pieces) with the
+        /// damaging unit as the source. Area damage (0x10012d1a) passes ticks * damage per tick every update, so a
+        /// fraction below 1 does nothing, as in the original. The point: the shot's hit (Shot_Move 0x10010f40), else the
+        /// world centre of the model's bounds (area damage 0x10012d1a, a bump FUN_100353af). No shipped scene has a
+        /// 0xb0 node (all 78 SCN1 checked); custom scenes may.
         /// </summary>
-        public void ApplyDamage(float damage, Mw2MechCombat source)
+        public void ApplyDamage(float damage, Mw2MechCombat source, Vector3? point = null)
         {
             if (Destroyed || Strength == 0) return;
-            Strength -= (int)damage;
+            bool fragile = ModelType == 0xb0;
+            if (fragile) Strength = 0;
+            else Strength -= (int)damage;
             if (Strength > 0) return;
             Strength = 0;
+            var at = point ?? (BoundsFrame != null ? BoundsFrame.TransformPoint(BoundsCentre) : transform.position);
+            var effects = Mw2Effects.Instance;
+            if (effects != null)
+            {
+                if (fragile) effects.Spawn(0xd, at, null, null, source);
+                else
+                {
+                    effects.Spawn(3, at, null, null, source);
+                    effects.Spawn(0x20b, at, null, null, source);
+                }
+            }
             CountDestroyed(source);
             DestroyGt(source != null ? $" by {source.DisplayName}" : "");
+        }
+
+        /// <summary>
+        /// Net_ApplySnapshot 0x1002257b: a GT another player reports destroyed goes straight to Gt_CountDestroyed (no
+        /// Building_Damage, so no strength check and no explosion).
+        /// </summary>
+        public void NetDestroy()
+        {
+            if (Destroyed) return;
+            Strength = 0;
+            CountDestroyed(null);
+            DestroyGt("");
         }
 
         /// <summary>

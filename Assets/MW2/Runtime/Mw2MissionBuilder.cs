@@ -210,6 +210,9 @@ namespace MW2
                     destructible.ObjectiveMask = gt.ObjectiveMask;
                     destructible.Strength = gt.Strength;
                     destructible.Flags = gt.Flags;
+                    // World_LoadObj 0x10070785 copies the OBJ flags to model +2; Building_Damage 0x10013010 reads its type nibble.
+                    var gtNode = nodes.FirstOrDefault(n => n.Node == gt.Node);
+                    destructible.ModelType = gtNode != null ? (int)(gtNode.Flags & 0xf0) : 0;
                     destructible.Contents = gt.Contents;
                     destructible.Index = mission.Destructibles.IndexOf(gt);
                     destructible.Side = mission.SideOfAffiliation(gt.Affiliation);
