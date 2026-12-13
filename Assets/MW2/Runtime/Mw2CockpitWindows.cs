@@ -346,7 +346,9 @@ namespace MW2
         static readonly int[] HtalLabelX = { 0x1e1e, 0x5050, 0x9697, 0xd2d3 };
         static readonly string[] HtalLabels = { "H", "T", "A", "L" };
         float[] _htalFront, _htalRear;     // DAT_100b0cd8: front / rear armour at layout time
-        float _htalMax;                    // DAT_1009fce0: the largest front armour
+        // DAT_1009fce0: the largest front armour, 1 in the DLL image. The launcher loads mercsw.dll for each mission
+        // (LoadLibrary, SimMain, FreeLibrary), so it starts from 1 every mission, like this per-mission cockpit.
+        float _htalMax = 1;
 
         /// <summary>
         /// HTAL armour columns (FUN_10061260): "H", "T", "A", "L" in colour 6 at y 0x199a; per section a column at
@@ -359,18 +361,21 @@ namespace MW2
         void DrawHtal(int g)
         {
             if (_combat.Front == null || _combat.Front.Length < 8) return;
+            // The layout armour is the one the mech started the mission with (Hud_LayoutDamageWire runs from
+            // Hud_CreateGauges when the player's mech is created), not the armour when the HTAL is first shown.
             if (_htalFront == null)
             {
+                var front = _combat.StartFront ?? _combat.Front;
+                var rear = _combat.StartRear ?? _combat.Rear;
                 _htalFront = new float[8];
                 _htalRear = new float[8];
                 for (int s = 0; s < 8; s++)
                 {
-                    _htalFront[s] = (int)_combat.Front[s];
-                    _htalRear[s] = _combat.Rear != null && s < _combat.Rear.Length ? (int)_combat.Rear[s] : 0;
+                    _htalFront[s] = s < front.Length ? front[s] : 0;
+                    _htalRear[s] = rear != null && s < rear.Length ? rear[s] : 0;
                     if (_htalMax < _htalFront[s]) _htalMax = _htalFront[s];
                 }
             }
-            if (_htalMax <= 0) return;
             var (winW, winH) = WindowPixels(g);
             var o = GaugeRect(g).position;
             int labelY = (int)(0x199a / 65536f * winH);

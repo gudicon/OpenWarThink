@@ -54,6 +54,8 @@ namespace MW2
         public int PlanetTemperature;
         public List<MountedWeapon> Weapons = new List<MountedWeapon>();
         public int[] Front = new int[8], Rear = new int[8], Internal = new int[8], MaxInternal = new int[8];
+        /// <summary>Front / rear armour at mission start (Hud_LayoutDamageWire 0x10060920 DAT_100b0cd8), for HTAL.</summary>
+        public int[] StartFront, StartRear;
         /// <summary>Bins and pools of the ammunition (mech +0x5c / +0x1a4, Mech_LoadMek 0x1002f9e0).</summary>
         public AmmoStore Ammunition = new AmmoStore();
         /// <summary>Section +0x26 flags from the MEK (0x100: an ammunition explosion stays in the section).</summary>
@@ -357,6 +359,10 @@ namespace MW2
             c.ArmorFactor = isPlayer ? 4 : side == 0 ? ally : enemy;
             c.Front = mek.FrontArmor.Select(a => a * c.ArmorFactor).ToArray();
             c.Rear = mek.RearArmor.Select(a => a * c.ArmorFactor).ToArray();
+            // Mech_InitMovement 0x100380d0 -> Hud_CreateGauges 0x10016ed7 -> Hud_LayoutDamageWire 0x10060920: the HTAL
+            // display keeps the armour the mech starts the mission with as its full columns.
+            c.StartFront = (int[])c.Front.Clone();
+            c.StartRear = (int[])c.Rear.Clone();
             c.SectionItems = mek.SectionItems.Select(l => l != null ? new List<int>(l) : new List<int>()).ToArray();
             c.SectionFlags = (int[])mek.SectionFlags.Clone();
             c.Ammunition = AmmoStore.Load(mek, table);
