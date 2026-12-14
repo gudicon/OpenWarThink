@@ -547,6 +547,31 @@ namespace MW2
                             cpit = prj.Read(cpitEntry);
                         if (tag == "HUDF" && prj.TryFind("HUD", BwdChunks.ReadString(mechBwd, b + 2, len - 2), out var hudEntry))
                             hudRes = prj.Read(hudEntry);
+                        // PITF (World_LoadChunks, player only): the cockpit BWD (MW2PIT) loads with the world; its ANM2 is
+                        // animation 0, the static drawn over a damaged HUD window (FUN_1003f218, FUN_100666f3).
+                        if (tag == "PITF" && cockpit.SensorStatic == null &&
+                            prj.TryFind("BWD", BwdChunks.ReadString(mechBwd, b + 2, len - 2), out var pitEntry))
+                        {
+                            var pit = prj.Read(pitEntry);
+                            foreach (var (ptag, pb, plen) in BwdChunks.Enumerate(pit))
+                            {
+                                if (ptag != "ANM2" || !HudSensorDamage.TryReadAnimation(pit, pb, plen, out int animFlags,
+                                        out int animPeriod, out int animShape)) continue;
+                                // The 640x480 variant, as every HUD sprite of the port (resolution index 1, DAT_100e2960).
+                                var staticEntry = prj.Entries("SHP").FirstOrDefault(e => e.Id == animShape + 1);
+                                if (staticEntry.Name == null) break;
+                                var frames = Shape.DecodeFrames(prj.Read(staticEntry));
+                                cockpit.SensorStatic = new Texture2D[frames.Length];
+                                for (int k = 0; k < frames.Length; k++)
+                                {
+                                    cockpit.SensorStatic[k] = frames[k].ToTexture(palette, $"{staticEntry.Name}_{k}");
+                                    sink.Save(cockpit.SensorStatic[k], $"{dir}/{staticEntry.Name}_{k}.asset");
+                                }
+                                cockpit.SensorStaticFlags = animFlags;
+                                cockpit.SensorStaticPeriod = animPeriod;
+                                break;
+                            }
+                        }
                     }
                     string hudFolder = System.IO.Path.GetDirectoryName(prj.FilePath);
                     cockpit.Layout = HudLayout.Load(HudLayout.GetTable(hudFolder), cpit, hudRes);

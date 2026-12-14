@@ -772,8 +772,8 @@ namespace MW2
         /// below in 0x0e: "%3ldm" up to 1000 m, else "%2.2fk".
         /// Approximations: the target is our combat target, else the selected nav; the view is a two-tone blue (palette 5 to
         /// 7 by the angle to the camera) rather than the mode-3 palette rows; the camera looks at the centre of the visible
-        /// model (the original uses the target's position) and draws its most detailed LOD (Lod_SetForGamepiece(target, 0)); the
-        /// sensor noise of a damaged head and building targets are not ported.
+        /// model (the original uses the target's position) and draws its most detailed LOD (Lod_SetForGamepiece(target, 0)).
+        /// A damaged gauge 17 shows the sensor static (DrawSensorStatic) instead.
         /// </summary>
         void DrawTargetWindow(int g) => DrawTargetWindow(g, true, false);
 
@@ -784,7 +784,7 @@ namespace MW2
             if (window && g == 17 && !RadarAvailable) return; // Hud_CreateGauges 10016ed7 hides gauge 17, not text gauge 18.
             // DAT_100a0544 = 0: Hud_DrawTargetWindow draws nothing.
             if (window && TargetViewMode == 0) return;
-            if (window && g == 17 && TargetSensorHidden()) return; // 0x1006606e, gauge +6 and DAT_100b18b8
+            if (window && g == 17 && TargetSensorHidden()) { DrawSensorStatic(g); return; } // 0x1006606e: +6, DAT_100b18b8
             var r = GaugeRect(g);
             var old = GUI.color;
             GUI.color = window && !FlightHudEnabled ? Pal(0) : Color.clear;

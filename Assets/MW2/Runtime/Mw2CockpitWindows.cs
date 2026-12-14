@@ -58,6 +58,29 @@ namespace MW2
         int _sensorFrame = -1;
         int _targetSensorFrame = -1;
         bool _targetSensorHidden;
+        /// <summary>Animation 0 (ANM2 of the cockpit BWD, SNOWCLR6 frames), its flags and ticks per frame.</summary>
+        public Texture2D[] SensorStatic;
+        public int SensorStaticFlags, SensorStaticPeriod = 18;
+        int _staticStart;                    // animation +0xc, shared by every window
+        bool _staticStopped;
+
+        /// <summary>
+        /// FUN_1003f218 0x1003f218 / FUN_100666f3 0x100666f3: a window that sensor damage blanks shows the current frame of
+        /// animation 0 (FUN_10025987 0x10025987) at its top-left corner instead of its contents.
+        /// </summary>
+        void DrawSensorStatic(int g)
+        {
+            if (SensorStatic == null || SensorStatic.Length == 0) return;
+            int now = (int)((_director != null ? _director.MissionTime : Time.timeSinceLevelLoad) * MechMotion.TicksPerSecond);
+            int frame = HudSensorDamage.AnimationFrame(now, ref _staticStart, ref _staticStopped, SensorStaticFlags,
+                SensorStaticPeriod, SensorStatic.Length);
+            if (frame < 0 || SensorStatic[frame] == null) return;
+            var r = GaugeRect(g);
+            var tex = SensorStatic[frame];
+            GUI.BeginGroup(r);
+            GUI.DrawTexture(new Rect(0f, 0f, tex.width * Px, tex.height * Py), tex);
+            GUI.EndGroup();
+        }
 
         /// <summary>Hud_DrawTargetWindow 0x1006606e: gauge 17 uses its own blank latch and the same 3/7 roll thresholds.</summary>
         bool TargetSensorHidden()
@@ -257,7 +280,7 @@ namespace MW2
         void DrawWindow(int g, int mode)
         {
             if (g == 17 && !RadarAvailable) return; // Hud_CreateGauges 10016ed7: gauge 17 disabled with network radar off.
-            if (g != 17 && WindowHidden(g)) return;
+            if (g != 17 && WindowHidden(g)) { DrawSensorStatic(g); return; }
             switch (mode)
             {
                 case 0: break;

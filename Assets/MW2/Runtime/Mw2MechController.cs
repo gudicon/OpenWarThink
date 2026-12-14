@@ -446,8 +446,8 @@ namespace MW2
         }
 
         /// <summary>
-        /// Segment from the old to the new position, extended by the collision radius; on a hit the move and the
-        /// velocity lose their component along the surface normal, so the mech slides along walls. Then the height
+        /// Units (CollideUnits), then the scene segment of Mech_Collide (CollideScene): the mech bounces off what it
+        /// runs into. Then the height
         /// follows the highest walkable surface within 10 m (tolerance 1000 units in 0x100186b1), otherwise 0.
         /// Type 1 boxes have no ground-height function, but the original 3D segment cast stops a falling mech at their roof.
         /// </summary>
@@ -523,42 +523,7 @@ namespace MW2
             _wallStructure = null;
             const float m = PolyModel.UnitsToMeters;
             bool unitContact = CollideUnits(); // 0x10034470: units precede GT/scene segments.
-            var from = new Vector3(oldX * m, _motion.Y * m + ProbeHeight, oldZ * m);
-            var move = new Vector3((_motion.X - oldX) * m, 0, (_motion.Z - oldZ) * m);
-            float dist = move.magnitude;
-            if (!unitContact && dist > 1e-5f && Physics.Raycast(from, move / dist, out var hit, dist + CollisionRadius,
-                                                Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
-            {
-                var n = new Vector3(hit.normal.x, 0, hit.normal.z);
-                if (n.sqrMagnitude > 1e-6f)
-                {
-                    _wallHit = true;
-                    var hitCombat = hit.collider.GetComponentInParent<Mw2MechCombat>();
-                    _wallHitUnit = hitCombat != null;
-                    _wallUnit = hitCombat;
-                    _wallStructure = hit.collider.GetComponentInParent<Mw2Destructible>();
-                    _wallNormal = hit.normal;
-                    // Mech_CollideMechs 0x10034973 explodes the other unit if it was already dead.
-                    if (hitCombat != null && hitCombat.Destroyed) hitCombat.BlowApartOnImpact();
-                    n.Normalize();
-                    // Stop at the radius, then slide along the wall with what is left of the move.
-                    float allowed = Mathf.Max(0, hit.distance - CollisionRadius);
-                    var dir = move / dist;
-                    var slide = move - Vector3.Dot(move, n) * n;
-                    var target = from + dir * allowed + slide * (1f - allowed / dist);
-                    if (Physics.Raycast(from + dir * allowed, slide.normalized, out var hit2,
-                                        slide.magnitude + CollisionRadius, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
-                        target = from + dir * allowed;
-                    _motion.X = target.x / m;
-                    _motion.Z = target.z / m;
-
-                    // Velocity (MW2 axes) loses its normal component.
-                    var v = new Vector3(_motion.VelX, 0, _motion.VelZ);
-                    v -= Vector3.Dot(v, n) * n;
-                    _motion.VelX = v.x;
-                    _motion.VelZ = v.z;
-                }
-            }
+            if (!unitContact) CollideScene(oldX, oldY, oldZ);
 
             // Mech_UpdatePhysics1003880d calls World_GroundHeight100186b1 after
             // integration. Its1000-unit near-height window also admits a surface
@@ -585,6 +550,94 @@ namespace MW2
             }
             _groundUnits = ground / m;
             return _motion.LandAt(ground / m);
+        }
+
+        /// <summary>
+        /// The scene part of Mech_Collide 0x10034470 and its caller Mech_UpdatePhysics 0x1003880d (0x10039004..0x1003907e).
+        /// The segment starts at the old origin (+0x50..+0x58, OriginHeight above the feet) and runs along the whole 3D
+        /// move, lengthened by r (MechSegmentResponse). The first scene hit (World_SegmentCast 0x10018cec) puts the origin
+        /// r short of it and a quarter of the rest of the move along the reflected direction: the mech bounces off,
+        /// it does not slide. The velocity becomes the reflection times -|saved velocity| / 4. A second call with the
+        /// corrected move (0x100390b0) doubles that velocity on another hit, and a hit on another object keeps the old
+        /// position. A hit whose normal y is above 0.7071 (DAT_10087f74) with the feet within -10000..1000 units of
+        /// World_GroundHeight is a landing in the original (0x1003907e..0x10039133): there the port keeps its own
+        /// ground following (LandAt) instead of the response.
+        /// </summary>
+        void CollideScene(float oldX, float oldY, float oldZ)
+        {
+            if (!TryGetComponent<Mw2MechCombat>(out var self) || (!self.IsPlayer && self.PowerState != 2 && self.PowerState != 4)) return;
+            const float m = PolyModel.UnitsToMeters;
+            var offset = (self.Origin - transform.position) / m;
+            var start = new AiLeadPoint.Vector(oldX + offset.x, oldY + offset.y, oldZ + offset.z);
+            float mgeo0 = self.OriginHeight / m, radius = CollisionRadius / m;
+            if (!MechSegmentResponse.TryBuild(start, new AiLeadPoint.Vector(_motion.X - oldX, _motion.Y - oldY, _motion.Z - oldZ),
+                    mgeo0, radius, out var segment) || !SceneSegmentCast(segment, out float clipped, out var normal, out var first)) return;
+            var saved = new AiLeadPoint.Vector(_preCollisionVelocity.x, _preCollisionVelocity.y, _preCollisionVelocity.z);
+            MechSegmentResponse.Respond(segment, clipped, normal, saved, out var position, out var velocity);
+            if (MechSegmentResponse.TryBuild(start, new AiLeadPoint.Vector(position.X - start.X, position.Y - start.Y, position.Z - start.Z),
+                    mgeo0, radius, out var again) && SceneSegmentCast(again, out _, out _, out var second))
+            {
+                if (second != first) position = start;
+                velocity = new AiLeadPoint.Vector(velocity.X * 2f, velocity.Y * 2f, velocity.Z * 2f);
+            }
+            float feet = position.Y - mgeo0;
+            float ground = Mw2Ground.Height(new Vector3(position.X * m, feet * m, position.Z * m)) / m;
+            if (normal.Y > 0.7071f && feet - ground < 1000f && feet - ground > -10000f) return;
+            _motion.X = position.X - offset.x; _motion.Y = position.Y - offset.y; _motion.Z = position.Z - offset.z;
+            _motion.VelX = velocity.X; _motion.VelY = velocity.Y; _motion.VelZ = velocity.Z;
+            _wallHit = true;
+            _wallNormal = new Vector3(normal.X, normal.Y, normal.Z);
+            _wallStructure = first.GetComponentInParent<Mw2Destructible>();
+        }
+
+        /// <summary>
+        /// World_SegmentCast 0x10018cec: the nearest scene object, without GP models (flag 0x100: units, handled by
+        /// CollideUnits) and type 6 spheres. Type 0/1 boxes use the original box test 0x10017f60 (a start inside clips to 0);
+        /// polygon objects use Unity rays both ways, as FirstHit. Returns the hit collider as the object handle.
+        /// </summary>
+        bool SceneSegmentCast(MechSegmentResponse.Segment s, out float hitClipped, out AiLeadPoint.Vector hitNormal, out Collider hitObject)
+        {
+            const float m = PolyModel.UnitsToMeters;
+            float clipped = float.MaxValue; AiLeadPoint.Vector normal = default; Collider hitCollider = null;
+            long bestOrder = 0;
+            Physics.SyncTransforms();
+            foreach (var surface in Mw2Surface.All)
+            {
+                if (surface == null || !surface.UsesNativeBox || !surface.AxisBox.enabled ||
+                    !surface.gameObject.activeInHierarchy || surface.transform.IsChildOf(transform)) continue;
+                var bounds = surface.AxisBox.bounds;
+                var min = bounds.min / m; var max = bounds.max / m;
+                if (!ModelBoxCast.Hit(new AiLeadPoint.Vector(min.x, min.y, min.z), new AiLeadPoint.Vector(max.x, max.y, max.z),
+                        s.Start, s.Direction, s.CastLength, out float c, out _, out var n)) continue;
+                if (!SceneCollisionOrder.Precedes(c, surface.CollisionOrder, clipped, bestOrder)) continue;
+                clipped = c; bestOrder = surface.CollisionOrder; normal = n; hitCollider = surface.AxisBox;
+            }
+            var d = new Vector3(s.Direction.X, s.Direction.Y, s.Direction.Z);
+            float scale = d.magnitude;
+            if (scale <= 0f) { hitClipped = clipped; hitNormal = normal; hitObject = hitCollider; return hitCollider != null; }
+            var dir = d / scale;
+            var from = new Vector3(s.Start.X, s.Start.Y, s.Start.Z) * m;
+            float range = s.CastLength * scale * m;
+            var end = from + dir * range;
+            void Consider(RaycastHit h, float distance)
+            {
+                var c = h.collider;
+                if (c.transform.IsChildOf(transform) || c.TryGetComponent<Mw2HitPart>(out _) ||
+                    c.GetComponentInParent<Mw2MechCombat>() != null) return;
+                var surface = c.GetComponentInParent<Mw2Surface>();
+                if (surface != null && (surface.CollisionType == 6 || surface.UsesNativeBox && surface.AxisBox == c)) return;
+                long order = surface != null ? surface.CollisionOrder : 0;
+                float t = distance / (scale * m);
+                if (!SceneCollisionOrder.Precedes(t, order, clipped, bestOrder)) return;
+                clipped = t; bestOrder = order; hitCollider = c;
+                normal = new AiLeadPoint.Vector(h.normal.x, h.normal.y, h.normal.z);
+            }
+            foreach (var h in Physics.RaycastAll(from, dir, range, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
+                Consider(h, h.distance);
+            foreach (var h in Physics.RaycastAll(end, -dir, range, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
+                Consider(h, range - h.distance);
+            hitClipped = clipped; hitNormal = normal; hitObject = hitCollider;
+            return hitCollider != null;
         }
 
         /// <summary>Mech_CollideMechs 0x10034973: scan GP indices, resolve the first
