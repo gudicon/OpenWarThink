@@ -37,8 +37,8 @@ Shader "MW2/TexturedLit"
             Tags { "LightMode" = "ForwardBase" }
             CGPROGRAM
             #pragma target 3.5
-            // Unity 6000.3 FXC crashes optimizing the combined palette/original-CEL PBR pass.
-            #pragma skip_optimizations d3d11
+            // Unity 6000.3 FXC crashes optimizing the combined palette/original-CEL PBR pass; Metal goes through FXC too.
+            #pragma skip_optimizations d3d11 metal
             #pragma multi_compile __ MW2_ORIGINAL_PBR
             #pragma vertex vert
             #pragma fragment frag
