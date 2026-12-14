@@ -39,11 +39,27 @@ namespace MW2
         [Tooltip("GT +2: the replacement object, hidden until destruction (FUN_1005f27b 0x1005f27b).")]
         public Transform Replacement;
         public Renderer[] Debris = new Renderer[0];
+        [Tooltip("Explosion chunk nodes (GT flag 0x8000) under the replacement: thrown as debris on destruction.")]
+        public Transform[] Chunks = new Transform[0];
+        [Tooltip("The meshes of the chunk nodes, one per POLY object, each thrown as its own piece.")]
+        public Transform[] ChunkPieces = new Transform[0];
+        [Tooltip("Each piece's pivot (the articulated object's last vertex) in its mesh space: the debris object's origin.")]
+        public Vector3[] ChunkPivots = new Vector3[0];
         /// <summary>GT +2: teams that have identified it (bit = team), set with the flag 0x20 by 0x10067668.</summary>
         [NonSerialized] public int IdentifiedTeams;
 
         /// <summary>GT +0 as the engine sees it: the chunk flags, 0x4 once destroyed (0x1005f301), 0x20 once identified.</summary>
         public int GtFlags => Flags | (Destroyed ? 4 : 0) | (IdentifiedTeams != 0 ? 0x20 : 0);
+
+        /// <summary>
+        /// Node_Position 0x1005fc4f: the world centre of the node model's bounds (+0x34, FUN_10004acc 0x10004acc), or the
+        /// node's world position (Node_GetWorldPos) when it shows no model. Every user of a GT's position in the original
+        /// goes through it or through Model_GetBounds 0x10003c5e (the same +0x34): Target_CheckGt 0x10067406 (target
+        /// position +0xc8, distances +0xc0 / +0xc4, bearing +0xd4 for the HUD, radar, compass and AI), Hud_DrawGtBracket
+        /// 0x100340ef, Map_DrawUnits 0x1004ff5a, AI_NavsAround 0x1000b101, Objective_LeaderReached 0x10040a04,
+        /// FUN_10040c74, Shot_Home 0x10011a5e and the area damage 0x10012d1a.
+        /// </summary>
+        public Vector3 Position => BoundsFrame != null ? BoundsFrame.TransformPoint(BoundsCentre) : transform.position;
 
         void OnEnable() { if (!All.Contains(this)) All.Add(this); All.Sort((a, b) => a.Index.CompareTo(b.Index)); }
         void OnDestroy() => All.Remove(this);
@@ -66,7 +82,7 @@ namespace MW2
             else Strength -= (int)damage;
             if (Strength > 0) return;
             Strength = 0;
-            var at = point ?? (BoundsFrame != null ? BoundsFrame.TransformPoint(BoundsCentre) : transform.position);
+            var at = point ?? Position;
             var effects = Mw2Effects.Instance;
             if (effects != null)
             {
@@ -112,10 +128,46 @@ namespace MW2
             // where it was hit) and becomes visible.
             if (Replacement != null) Replacement.SetPositionAndRotation(transform.position, transform.rotation);
             foreach (var r in Debris) if (r != null) r.enabled = true;
+            ThrowChunks();
             Debug.Log($"MW2: {DisplayName} ({File}) destroyed{cause}");
             for (int i = 0; i < transform.childCount; i++)
                 if (transform.GetChild(i).TryGetComponent<Mw2Destructible>(out var child) && !child.Destroyed)
                     child.DestroyGt($" with its parent {DisplayName}");
+        }
+
+        /// <summary>
+        /// Explosion chunks. Once the replacement shows, Scene_PropagateNodeFlags 0x1005f52b reaches its hidden child
+        /// whose GT record has flag 0x8000. Scene_LoadObjectModel 0x1005f729 loads it only when Explosion chunks is on
+        /// (DAT_1009fc4c, its only reader) and the debris pool has a free slot (FUN_10014ac0 0x10014ac0); otherwise it
+        /// stays hidden. A loaded one goes at once to Part_ThrowTree 0x10014e39 (callback FUN_1006037f) and its node is
+        /// freed (FUN_100602e6): every articulated object (0x2000) of its POLY is a sibling object under the
+        /// replacement (Poly_ReadObject 0x10073d2f -> FUN_1005a490 0x14), so each piece flies apart through Part_Throw
+        /// 0x10014cd0 (debris kind 2, no smoke, 16 hit points, removed after 0x712 ticks), hidden when no record or
+        /// slot is free. The port's pieces are the node and its "name_k" mesh children, thrown children first as the
+        /// recursion does. Gt_Destroy 0x1005f481 also tests the replacement's own GT record for 0x8000; no shipped
+        /// replacement node has a GT record (the test then reads outside the table), so that branch is not ported.
+        /// </summary>
+        void ThrowChunks()
+        {
+            var fx = Mw2Effects.Instance;
+            if (Chunks.Length == 0 || !Mw2Options.ExplosionChunks || fx == null || fx.DebrisPoolFull) return;
+            for (int i = 0; i < ChunkPieces.Length; i++)
+            {
+                var piece = ChunkPieces[i];
+                if (piece == null || !piece.TryGetComponent<MeshRenderer>(out var renderer) ||
+                    !piece.TryGetComponent<MeshFilter>(out var mesh) || mesh.sharedMesh == null) continue;
+                // Poly_ReadObject 0x10073d2f places the object at the pivot (FUN_1005a79b): the piece turns about it.
+                var origin = new GameObject(piece.name + " debris").transform;
+                origin.SetPositionAndRotation(piece.TransformPoint(i < ChunkPivots.Length ? ChunkPivots[i] : mesh.sharedMesh.bounds.center), piece.rotation);
+                origin.SetParent(piece.parent, true);
+                piece.SetParent(origin, true);
+                renderer.enabled = true;
+                if (piece.TryGetComponent<MeshCollider>(out var collider)) collider.enabled = true;
+                var centre = origin.InverseTransformPoint(piece.TransformPoint(mesh.sharedMesh.bounds.center));
+                if (fx.ThrowPart(origin, null, Mw2LodGroup.Radius(mesh.sharedMesh), centre)) continue;
+                renderer.enabled = false;   // FUN_10014eb1: no record or debris slot free
+                if (collider != null) collider.enabled = false;
+            }
         }
 
         /// <summary>

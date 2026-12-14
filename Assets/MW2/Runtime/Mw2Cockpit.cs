@@ -726,7 +726,7 @@ namespace MW2
             {
                 int f = gt.GtFlags;
                 if ((f & 0x1400) == 0 || (f & 0x1e) != 0) continue;
-                var p = ToRadar(gt.transform.position, out bool inside);
+                var p = ToRadar(gt.Position, out bool inside);
                 if (inside) DrawSprite(BySide(gt.Side, RadarFriendly, RadarEnemy, RadarNeutral), p);
             }
             // Map_DrawTarget 0x10050131, for +0xdc and then +0x104: a nav point as row 5 (RNP / RRNP by the visited
@@ -748,7 +748,7 @@ namespace MW2
                 int f = targetUnit != null ? targetUnit.GamepieceFlags : targetGt.GtFlags;
                 int side = targetUnit != null ? targetUnit.Side : targetGt.Side;
                 bool shown = (f & 0x1400) != 0 && (targetGt != null || (f & 0x800) == 0);
-                var p = ToRadar(targetUnit != null ? targetUnit.transform.position : targetGt.transform.position, out bool inside);
+                var p = ToRadar(targetUnit != null ? targetUnit.transform.position : targetGt.Position, out bool inside);
                 DrawSprite(!inside ? BySide(side, RadarOffFriendly, RadarOffEnemy, RadarOffNeutral)
                     : shown ? BySide(side, RadarTargetFriendly, RadarTargetEnemy, RadarTargetNeutral)
                     : BySide(side, RadarTargetHiddenFriendly, RadarTargetHiddenEnemy, RadarTargetHiddenNeutral), p);
@@ -821,7 +821,7 @@ namespace MW2
                 }
                 name = string.IsNullOrEmpty(structure.DisplayName) ? "Installation" : structure.DisplayName;
                 color = structure.Side == 0 ? 0x0e : structure.Side == 2 ? 6 : 10;
-                where = structure.transform.position;
+                where = structure.Position;
             }
             else if (hasNav)
             {
@@ -1206,7 +1206,7 @@ namespace MW2
             Vector3? where = null;
             bool nav = false;
             if (_combat != null && _combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.transform.position;
-            else if (_combat != null && _combat.TargetStructure != null) where = _combat.TargetStructure.transform.position;
+            else if (_combat != null && _combat.TargetStructure != null) where = _combat.TargetStructure.Position;
             else if (_combat != null && _director != null && _combat.TargetNav >= 0 && _combat.TargetNav < _director.Navs.Count)
             {
                 where = _director.Navs[_combat.TargetNav].Position;

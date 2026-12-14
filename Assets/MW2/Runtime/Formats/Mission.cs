@@ -366,6 +366,13 @@ namespace MW2.Formats
             affiliation < 0 ? 2 : affiliation < AffiliationSides.Length ? AffiliationSides[affiliation] : 0;
         public readonly List<TeamOrders> Teams = new List<TeamOrders>();
         public readonly List<Destructible> Destructibles = new List<Destructible>();
+        /// <summary>
+        /// GT records with flag 0x8000 (explosion chunks): the area file and node. In every shipped scene such a node is
+        /// the only child of a GT's replacement node (653 of 653, none with child nodes). Gt_Destroy 0x1005f481 /
+        /// Scene_PropagateNodeFlags 0x1005f52b load it when its replacement appears and throw its pieces as debris
+        /// (Mw2Destructible.Chunks).
+        /// </summary>
+        public readonly List<(string file, int node)> ChunkNodes = new List<(string, int)>();
         /// <summary>PTBL tables in load order (FUN_1006fd5b 0x1006fd5b, at most 64).</summary>
         public readonly List<PathTable> Paths = new List<PathTable>();
         /// <summary>TSK class 5 path tasks (FUN_1000e89e 0x1000e89e), resolved against the PTBLs loaded before them.</summary>
@@ -640,7 +647,11 @@ namespace MW2.Formats
                     case "GT" when len >= 0x2E && isArea:
                     {
                         int flags = BitConverter.ToUInt16(d, b + 0x14);
-                        if ((flags & 0x8000) != 0) break;       // debris pieces
+                        if ((flags & 0x8000) != 0)              // explosion chunks: not a structure of their own
+                        {
+                            ChunkNodes.Add((name, BitConverter.ToInt16(d, b)));
+                            break;
+                        }
                         Destructibles.Add(new Destructible
                         {
                             File = name,

@@ -96,6 +96,8 @@ namespace MW2
 
             var meshCache = new Dictionary<int, List<(Mesh mesh, Material[] materials)>>();
             var lodChains = new Dictionary<int, List<(float threshold, List<int> objects)>>();
+            // Pivot (the last vertex) of each articulated (0x2000) object of a POLY, in its mesh's space, else null.
+            var polyPivots = new Dictionary<int, List<Vector3?>>();
             List<(Mesh mesh, Material[] materials)> MeshesFor(int polyId)
             {
                 if (meshCache.TryGetValue(polyId, out var list)) return list;
@@ -105,6 +107,7 @@ namespace MW2
                     var objects = PolyModel.Decode(prj.Read(entry));
                     var chain = PolyModel.LodChain(objects);
                     if (chain != null) lodChains[polyId] = chain;
+                    polyPivots[polyId] = objects.Select(o => o.Articulated ? PolyMeshBuilder.ToUnity(o.Pivot) : (Vector3?)null).ToList();
                     for (int k = 0; k < objects.Count; k++)
                     {
                         var keys = new List<int>();
@@ -238,9 +241,57 @@ namespace MW2
                     if (gt.BaseNode >= 0 && areaNodes.TryGetValue(gt.BaseNode, out var baseNode))
                     {
                         destructible.Replacement = baseNode;
+                        // Nodes of 0x8000 GT records under the replacement are explosion chunks: Scene_LoadObjectModel
+                        // 0x1005f729 never shows them in place, they fly off when the replacement appears (or stay hidden).
+                        var chunks = new List<Transform>();
+                        foreach (var (chunkFile, chunkNode) in mission.ChunkNodes)
+                            if (string.Equals(chunkFile, file, System.StringComparison.OrdinalIgnoreCase) &&
+                                areaNodes.TryGetValue(chunkNode, out var chunk) && chunk.IsChildOf(baseNode) && !chunk.IsChildOf(intact))
+                                chunks.Add(chunk);
+                        destructible.Chunks = chunks.ToArray();
+                        // The pieces: each mesh of a chunk node (one per POLY object), its "<node>_k" children first.
+                        var pieces = new List<Transform>();
+                        var pivots = new List<Vector3>();
+                        foreach (var c in chunks)
+                        {
+                            var nodeRecord = nodes.FirstOrDefault(n => areaNodes.TryGetValue(n.Node, out var t) && t == c);
+                            polyPivots.TryGetValue(nodeRecord != null ? nodeRecord.PolyId : -1, out var objectPivots);
+                            for (int k = 0; k <= c.childCount; k++)
+                            {
+                                int index = k < c.childCount ? -1 : 0;
+                                var piece = c;
+                                if (k < c.childCount)
+                                {
+                                    piece = c.GetChild(k);
+                                    if (!piece.name.StartsWith(c.name + "_") || !int.TryParse(piece.name.Substring(c.name.Length + 1), out index)) continue;
+                                }
+                                if (!piece.TryGetComponent<MeshFilter>(out var pieceMesh) || pieceMesh.sharedMesh == null) continue;
+                                var pivot = objectPivots != null && index < objectPivots.Count ? objectPivots[index] : null;
+                                pieces.Add(piece);
+                                pivots.Add(pivot ?? pieceMesh.sharedMesh.bounds.center);
+                            }
+                        }
+                        destructible.ChunkPieces = pieces.ToArray();
+                        destructible.ChunkPivots = pivots.ToArray();
                         destructible.Debris = baseNode.GetComponentsInChildren<Renderer>(true)
-                            .Where(r => !r.transform.IsChildOf(intact)).ToArray();
+                            .Where(r => !r.transform.IsChildOf(intact) && !chunks.Exists(c => r.transform.IsChildOf(c))).ToArray();
                         foreach (var r in destructible.Debris) r.enabled = false;
+                        foreach (var c in chunks)
+                        {
+                            // A hidden node has no model, so nothing hits it; a thrown piece is hit through its mesh
+                            // (Shot_Move 0x10010f40 -> Part_Damage 0x10015082), the collider Mw2Effects.ThrowPart enables.
+                            foreach (var col in c.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+                            foreach (var r in c.GetComponentsInChildren<Renderer>(true))
+                            {
+                                r.enabled = false;
+                                if (r.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh != null && !r.TryGetComponent<MeshCollider>(out _))
+                                {
+                                    var mc = r.gameObject.AddComponent<MeshCollider>();
+                                    mc.sharedMesh = mf.sharedMesh;
+                                    mc.enabled = false;
+                                }
+                            }
+                        }
                     }
                     destructibles++;
                 }

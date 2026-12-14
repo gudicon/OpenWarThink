@@ -231,7 +231,7 @@ namespace MW2.Shell
             _allStructures.Clear();
             foreach (var d in _map.GetComponentsInChildren<Mw2Destructible>())
             {
-                var at = d.BoundsFrame != null ? d.BoundsFrame.TransformPoint(d.BoundsCentre) : d.transform.position;
+                var at = d.Position;
                 _allStructures.Add((at, d.Index));
                 if (!string.IsNullOrEmpty(d.DisplayName) && d.DisplayName.Length > 1) _landmarks.Add((d.DisplayName, at, d.Index));
             }

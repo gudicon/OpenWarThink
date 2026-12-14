@@ -306,7 +306,7 @@ namespace MW2
                 {
                     int f = gt.GtFlags;
                     if ((f & 0x1400) == 0 || (f & 0x1e) != 0) continue;
-                    var p = project(gt.transform.position, out bool inside);
+                    var p = project(gt.Position, out bool inside);
                     if (inside) DrawSprite(BySide(gt.Side, RadarFriendly, RadarEnemy, RadarNeutral), p);
                 }
             }
@@ -325,7 +325,7 @@ namespace MW2
                 int f = targetUnit != null ? targetUnit.GamepieceFlags : targetGt.GtFlags;
                 int side = targetUnit != null ? targetUnit.Side : targetGt.Side;
                 bool shown = (f & 0x1400) != 0 && (targetGt != null || (f & 0x800) == 0);
-                var p = project(targetUnit != null ? targetUnit.transform.position : targetGt.transform.position, out bool inside);
+                var p = project(targetUnit != null ? targetUnit.transform.position : targetGt.Position, out bool inside);
                 DrawSprite(!inside ? BySide(side, RadarOffFriendly, RadarOffEnemy, RadarOffNeutral)
                     : shown ? BySide(side, RadarTargetFriendly, RadarTargetEnemy, RadarTargetNeutral)
                     : BySide(side, RadarTargetHiddenFriendly, RadarTargetHiddenEnemy, RadarTargetHiddenNeutral), p);

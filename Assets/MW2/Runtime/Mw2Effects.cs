@@ -403,10 +403,7 @@ namespace MW2
         /// </summary>
         public bool ThrowPart(Transform node, Mw2LodGroup lods, float radius, Vector3 localCentre, Mw2MechCombat unit = null)
         {
-            int moving = 0;
-            foreach (var s in Slots) if (s.Active && s.Moving) moving++;
-            foreach (var p in _parts) if (p.Moving) moving++;
-            if (_parts.Count >= 0x80 || moving >= 0x80) return false;
+            if (_parts.Count >= 0x80 || MovingDebris() >= 0x80) return false;
             var piece = new PartPiece { Node = node, Lods = lods, Radius = radius, LocalCentre = localCentre, Moving = true, Born = _now, Health = 16f, Unit = unit };
             Throw(out piece.Velocity, out piece.Spin);
             node.SetParent(null, true);
@@ -417,6 +414,17 @@ namespace MW2
             _parts.Add(piece);
             return true;
         }
+
+        int MovingDebris()
+        {
+            int moving = 0;
+            foreach (var s in Slots) if (s.Active && s.Moving) moving++;
+            foreach (var p in _parts) if (p.Moving) moving++;
+            return moving;
+        }
+
+        /// <summary>FUN_10014ac0 0x10014ac0: all 0x80 slots of the debris physics pool (0x10263360) are in use.</summary>
+        public bool DebrisPoolFull => MovingDebris() >= 0x80;
 
         /// <summary>FUN_10052148 rebuilds the living node tree. Reused Unity nodes must first leave the detached-part update list.</summary>
         internal void ReclaimUnitParts(HashSet<Transform> nodes) => _parts.RemoveAll(p => nodes.Contains(p.Node));
@@ -589,7 +597,7 @@ namespace MW2
             {
                 var bld = buildings[i];
                 if (bld == null || bld.Destroyed || bld.BoundsFrame == null) continue;
-                if (Vector3.Distance(bld.BoundsFrame.TransformPoint(bld.BoundsCentre), at) < bld.Radius + reach) bld.ApplyDamage(damage, s.Owner);
+                if (Vector3.Distance(bld.Position, at) < bld.Radius + reach) bld.ApplyDamage(damage, s.Owner);
             }
             // Effect_AreaDamageDebris 0x100155f6: every active detached part whose model centre lies inside
             // its bounds radius plus the effect radius loses dt * the effect's damage-per-tick.

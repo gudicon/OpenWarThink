@@ -463,23 +463,13 @@ namespace MW2
 
         /// <summary>
         /// A GT target of the AI (pilot target +0xdc may name a GT, 0x400 kind; FUN_10005309 0x10005309 checks only the
-        /// distance +0xc0, so the AI fires at buildings and path-driven vehicles like at units). Shots aim at its visible
-        /// centre; lock-on weapons fire unguided at it (no lock on a GT is ported).
+        /// distance +0xc0, so the AI fires at buildings and path-driven vehicles like at units). Shots aim at its model
+        /// centre (Node_Position 0x1005fc4f); lock-on weapons fire unguided at it (no lock on a GT is ported).
         /// </summary>
         [NonSerialized] public Mw2Destructible TargetStructure;
 
-        /// <summary>Centre of the enabled renderers of a structure (falls back to its transform).</summary>
-        public static Vector3 StructureCentre(Mw2Destructible s)
-        {
-            var b = new Bounds();
-            bool any = false;
-            foreach (var r in s.GetComponentsInChildren<Renderer>())
-            {
-                if (!r.enabled) continue;
-                if (any) b.Encapsulate(r.bounds); else { b = r.bounds; any = true; }
-            }
-            return any ? b.center : s.transform.position;
-        }
+        /// <summary>A structure's position as the original takes it: Node_Position 0x1005fc4f (see Mw2Destructible.Position).</summary>
+        public static Vector3 StructureCentre(Mw2Destructible s) => s.Position;
 
         /// <summary>Whether a shot from the chest towards the structure's centre reaches it rather than other scenery.</summary>
         public bool HasLineOfFire(Mw2Destructible target)

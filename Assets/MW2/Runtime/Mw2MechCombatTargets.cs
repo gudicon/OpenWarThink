@@ -168,7 +168,7 @@ namespace MW2
             if (!_reticlePick && (f & 0x1400) == 0) return false;
             if ((f & 0x800) != 0) return false;
             return (f & 0x1000) != 0 ||
-                   TargetDistance(g.transform.position) <= TargetRangeUnits * PolyModel.UnitsToMeters;
+                   TargetDistance(g.Position) <= TargetRangeUnits * PolyModel.UnitsToMeters;
         }
 
         /// <summary>One entry of the target ring: a unit, a GT or a nav point index.</summary>
@@ -179,7 +179,7 @@ namespace MW2
             public int Nav;
             public bool Same(RingEntry o) => Unit == o.Unit && Structure == o.Structure && Nav == o.Nav;
             public Vector3 Position(Mw2MissionDirector d) => Unit != null ? Unit.Origin
-                : Structure != null ? Structure.transform.position : d.Navs[Nav].Position;
+                : Structure != null ? Structure.Position : d.Navs[Nav].Position;
         }
 
         /// <summary>Units, GTs, then nav points in index order: the ring 0x200 -> 0x400 -> 0x100 -> 0x200 of 0x10066c17.</summary>
@@ -332,7 +332,7 @@ namespace MW2
             Mw2Input.Clear(0x3b); // Target_Validate 0x10067864 consumes INSPECT_TARGET only after a valid target.
             if (Target == null && TargetStructure == null) return true;   // the nav branch of 0x10067668 does not identify
             int bit = 1 << (Team & 0x1f);
-            float distance = TargetDistance(Target != null ? Target.Origin : TargetStructure.transform.position);
+            float distance = TargetDistance(Target != null ? Target.Origin : TargetStructure.Position);
             if (Target != null)
             {
                 if ((Target.IdentifiedTeams & bit) != 0) InspectStatus = 3;

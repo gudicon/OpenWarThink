@@ -128,6 +128,7 @@ namespace MW2.Autopilot
                 CheckManualStructures(director);
                 CheckHollowStructureAim(director.Player.GetComponent<Mw2MechCombat>());
                 CheckChildGtCascade(director.Player.GetComponent<Mw2MechCombat>());
+                CheckExplosionChunks(director.Player.GetComponent<Mw2MechCombat>());
                 CheckStructureEyeVisibility(pilot.Combat);
                 CheckExposedUnitAim(director, pilot.Combat);
                 var airborne = new AutopilotSensors { Unit = enemy, Point = pilot.Combat.Origin + Vector3.forward * 120 + Vector3.up * 15,
@@ -1096,6 +1097,66 @@ namespace MW2.Autopilot
             finally { root.SetActive(false); Destroy(root); }
         }
 
+        // Scene_LoadObjectModel 0x1005f729 / Scene_PropagateNodeFlags 0x1005f52b / Part_ThrowTree 0x10014e39: the chunk
+        // node under a replacement flies apart piece by piece when Explosion chunks is on, and stays hidden when it is off.
+        void CheckExplosionChunks(Mw2MechCombat self)
+        {
+            var root = new GameObject("Explosion chunk fixture");
+            var thrown = new List<Transform>();
+            int option = Mw2Options.ChunksGet();
+            try
+            {
+                root.transform.position = new Vector3(-210000, 10000, -210000);
+                GameObject Node(string name, Transform parent, Vector3 at)
+                {
+                    var go = GameObject.CreatePrimitive(PrimitiveType.Cube); go.name = name;
+                    go.transform.SetParent(parent, false); go.transform.localPosition = at; return go;
+                }
+                Mw2Destructible Building(string name, bool chunksOn, out Transform[] pieces)
+                {
+                    var intact = Node("s_" + name, root.transform, Vector3.zero).AddComponent<Mw2Destructible>();
+                    intact.File = "chunks"; intact.Strength = 10;
+                    var wreck = Node("sa" + name, root.transform, Vector3.zero);
+                    var chunk = Node("sch" + name, wreck.transform, Vector3.up * 4);
+                    var second = Node("sch" + name + "_1", chunk.transform, Vector3.right * 2);
+                    pieces = new[] { second.transform, chunk.transform };
+                    foreach (var piece in pieces)
+                    {
+                        piece.GetComponent<Renderer>().enabled = false;
+                        DestroyImmediate(piece.GetComponent<BoxCollider>());
+                        var mc = piece.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = piece.GetComponent<MeshFilter>().sharedMesh;
+                        mc.enabled = false;
+                    }
+                    wreck.GetComponent<Renderer>().enabled = false;
+                    intact.Replacement = wreck.transform;
+                    intact.Debris = new[] { wreck.GetComponent<Renderer>() };
+                    intact.Chunks = new[] { chunk.transform };
+                    intact.ChunkPieces = pieces;
+                    intact.ChunkPivots = new[] { Vector3.zero, Vector3.zero };
+                    Mw2Options.ChunksSet(chunksOn ? 1 : 0);
+                    return intact;
+                }
+                var on = Building("on", true, out var onPieces);
+                on.ApplyDamage(20, self);
+                foreach (var p in onPieces) thrown.Add(p.parent);
+                Check(on.Destroyed && Mw2Effects.Instance != null && onPieces.All(p => p.GetComponent<Renderer>().enabled &&
+                        p.parent != null && p.parent.parent == null && p.GetComponent<Collider>().enabled),
+                    "Explosion chunks on: every piece of the chunk node shows and flies off as its own debris (Part_ThrowTree)");
+                var off = Building("off", false, out var offPieces);
+                off.ApplyDamage(20, self);
+                Check(off.Destroyed && off.Replacement.GetComponent<Renderer>().enabled &&
+                        offPieces.All(p => !p.GetComponent<Renderer>().enabled && p.IsChildOf(off.Replacement)),
+                    "Explosion chunks off: the replacement shows, the chunk node stays hidden in place (Scene_LoadObjectModel)");
+            }
+            finally
+            {
+                Mw2Options.ChunksSet(option);
+                foreach (var t in thrown) if (t != null && t.parent == null) Destroy(t.gameObject);
+                root.SetActive(false); Destroy(root);
+            }
+        }
+
         // ShellMain 100428d3 / launch 10061aca / Save_Read 1006ddf6 / Units_WriteMeks 100598b1.
         // Synthetic aborts exercise the real shell handoff twice in one Player; they are not a playthrough.
         IEnumerator CheckCareerRoundTrip()
@@ -1135,8 +1196,11 @@ namespace MW2.Autopilot
                             "Second launch preserves returned damage across career serialization");
                     }
                     // Skip only the cosmetic two-second launch-screen wait; execute the original coroutine body.
+                    // The build runs in steps with a frame between them, so the coroutine is driven to its end here.
                     var launch = (IEnumerator)launchMethod.Invoke(shell, new object[] { roster, roster[0], 0xc012u });
-                    Check(launch.MoveNext() && !launch.MoveNext(), "Real shell launch coroutine completes " + attempt);
+                    int launchSteps = 0;
+                    while (launchSteps < 10000 && launch.MoveNext()) launchSteps++;
+                    Check(launchSteps > 0 && launchSteps < 10000, "Real shell launch coroutine completes " + attempt);
                     yield return null; yield return null;
                     var scene = FindAnyObjectByType<Mw2MissionDirector>();
                     Check(scene != null && scene.MissionId == "TRA1" && scene.Player != null &&
@@ -1190,7 +1254,9 @@ namespace MW2.Autopilot
             var launchMethod = typeof(MW2.Shell.Mw2Shell).GetMethod("LaunchMission",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             var launch = (IEnumerator)launchMethod.Invoke(shell, new object[] { roster, roster[0], 0xc012u });
-            Check(launch.MoveNext() && !launch.MoveNext(), "Scripted SIG2 shell launch completes");
+            int sig2Steps = 0;
+            while (sig2Steps < 10000 && launch.MoveNext()) sig2Steps++;
+            Check(sig2Steps > 0 && sig2Steps < 10000, "Scripted SIG2 shell launch completes");
             yield return null; yield return null;
             var scene = FindAnyObjectByType<Mw2MissionDirector>();
             var player = scene.Player.GetComponent<Mw2MechCombat>();

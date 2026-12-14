@@ -752,15 +752,17 @@ namespace MW2.Shell
             GameObject root = null;
             IEnumerator steps = null;
             string prefix = Career.Mission.Substring(0, 4);
+            // The loading display is absent when the Player self-test calls this directly.
+            var screen = _launchScreen;
             try
             {
-                if (Prj.TryFind("BWD", prefix + "SCN1", out var scn))
+                if (screen != null && Prj.TryFind("BWD", prefix + "SCN1", out var scn))
                 {
                     var (title, subtitle) = ScenarioMaps.MissionLabel(Prj, Prj.Read(scn), prefix);
-                    _launchScreen.Title = title ?? prefix;
-                    _launchScreen.Subtitle = subtitle ?? "";
+                    screen.Title = title ?? prefix;
+                    screen.Subtitle = subtitle ?? "";
                 }
-                else _launchScreen.Title = prefix;
+                else if (screen != null) screen.Title = prefix;
                 // FUN_100748e8: userstar.bwd from the roster; wingmen use the shell's written MEKs.
                 byte[] userstar = Career.Mode == 2 ? Data.ReadLoose("userstar") : UserStar.Build(roster, Career, Data.Tables, Prj);
                 Mission.LooseBwd = name => string.Equals(name, "userstar", StringComparison.OrdinalIgnoreCase) ? userstar : Data.ReadLoose(name);
@@ -768,7 +770,7 @@ namespace MW2.Shell
                 foreach (var entry in roster)
                     if (entry.MekData != null) meks[entry.MekName.Length > 8 ? entry.MekName.Substring(0, 8) : entry.MekName] = entry.MekData;
                 steps = Mw2MissionBuilder.BuildSteps(Prj, GameFolder, prefix, player.Model.ToLowerInvariant(), 1, player.MekName,
-                    r => root = r, (share, stage) => { _launchScreen.Progress = share; _launchScreen.Stage = stage; },
+                    r => root = r, (share, stage) => { if (screen != null) { screen.Progress = share; screen.Stage = stage; } },
                     playerMekData: player.MekData,
                     careerMek: name => meks.TryGetValue(name, out var b) ? b : Career.Mode == 2 ? InstantAction.LoadMek(Data, name) : null);
             }
@@ -783,7 +785,7 @@ namespace MW2.Shell
                 yield return null;
             }
             Mission.LooseBwd = null;
-            Destroy(_launchScreen);
+            if (_launchScreen != null) Destroy(_launchScreen);
             _launchScreen = null;
             _launching = false;
             if (root == null) { Post(0xc012, source); yield break; }

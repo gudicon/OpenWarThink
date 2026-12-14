@@ -514,7 +514,7 @@ namespace MW2
             GUI.EndGroup();
             Vector3? where = null;
             if (_combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.transform.position;
-            else if (_combat.TargetStructure != null && !_combat.TargetStructure.Destroyed) where = _combat.TargetStructure.transform.position;
+            else if (_combat.TargetStructure != null && !_combat.TargetStructure.Destroyed) where = _combat.TargetStructure.Position;
             else if (_director != null && _combat.TargetNav >= 0 && _combat.TargetNav < _director.Navs.Count) where = _director.Navs[_combat.TargetNav].Position;
             if (where.HasValue)
             {

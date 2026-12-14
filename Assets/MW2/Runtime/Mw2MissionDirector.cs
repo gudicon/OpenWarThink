@@ -636,7 +636,7 @@ namespace MW2
 
         public Vector3 Position => Kind == TargetKind.Nav ? Nav.Position :
             Kind == TargetKind.Unit && Unit != null ? Unit.transform.position :
-            Structure != null ? Structure.transform.position : default;
+            Structure != null ? Structure.Position : default;
         public bool Destroyed => Kind == TargetKind.Unit ? Unit == null || Unit.Destroyed :
             Kind == TargetKind.Structure && (Structure == null || Structure.Destroyed);
 
