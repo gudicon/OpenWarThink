@@ -21,8 +21,8 @@ namespace MW2
     ///
     /// FUN_100643e1 (state +0x1dc obstacle, +0x1e0 next test tick, +0x1e4 side, +0x1e6 look-ahead): no test without
     /// speed ([0x36e]), with no side and zero throttle, or in reverse; before +0x1e0 it answers "obstacle" while one is
-    /// remembered. Look-ahead = horizontal speed / 7.7 (halved for non-mechs), at least 0.3; up to four segments from the
-    /// feet, length look-ahead * 5000 units, along the directions of table 0x1009fe70 (0, 26.6, 45, 63.4 degrees to the
+    /// remembered. Look-ahead = horizontal speed / 7.7 (halved for non-mechs), at least 0.3; up to four horizontal segments
+    /// from the object's origin (+0x50..+0x58: the feet plus MGEO[0]), length look-ahead * 5000 units, along the directions of table 0x1009fe70 (0, 26.6, 45, 63.4 degrees to the
     /// side, mirrored for side -1) (FUN_1006484c 0x1006484c); each segment that hits a non-walkable object adds
     /// side * 204 (ftol(side * 819.2 / 4)); the first hit picks the side (FUN_10064a18 0x10064a18: obstacle to the left
     /// -> +1, right -> -1) and remembers the object; the first clear segment ends the scan, and a clear first segment
@@ -31,7 +31,7 @@ namespace MW2
     /// normal y >= 0.766) end the scan. A non-zero sum gives +0xc = -clamp(sum, 819.2) and the throttle: first segment
     /// clear -> the player's ftol(saved) / the AI's 1/64, else 1/256 (type 6: no movement). Next test: player +10
     /// ticks, AI +90 with an obstacle, else +181.
-    /// Approximation: the segment test is the port's two-way ray against colliders (FirstHit), at the feet height.
+    /// Approximation: the segment test is the port's two-way ray against colliders (FirstHit).
     /// </summary>
     public partial class Mw2MechController
     {
@@ -87,8 +87,11 @@ namespace MW2
                 sx = _motion.X + ox * c;
                 sz = _motion.Z - ox * s;
             }
-            from = ToWorld(sx, _motion.Y, sz);
-            to = ToWorld(ex, _motion.Y, ez);
+            // 0x1006484c: both ends at the object's origin height +0x54 (the feet plus MGEO[0] +0xe00), not at the feet:
+            // a helicopter (MGEO[0] = 100 m) probes at its body, so the buildings under it are no obstacle.
+            float y = _motion.Y + (TryGetComponent<Mw2MechCombat>(out var gp) ? gp.OriginHeight / PolyModel.UnitsToMeters : 0f);
+            from = ToWorld(sx, y, sz);
+            to = ToWorld(ex, y, ez);
         }
 
         bool AvoidHit(Vector3 from, Vector3 to, out Mw2ShotHit hit)
