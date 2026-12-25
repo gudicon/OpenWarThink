@@ -8,8 +8,8 @@ namespace MW2.Formats
     /// <summary>
     /// The maps a scenario can use and how to load one. Original maps: every mission tree of MW2.PRJ (a BWD named
     /// "&lt;prefix&gt;SCN1", World_LoadChunks 0x10070e92 starts there) and every MISSIONS\*.MWM archive of MercNet
-    /// (FUN_1001c850 lists those holding a "????scn1" file; their BWDs are read from the archive). A map published by a mod
-    /// is named by <see cref="ScenarioMapRef.ModMap"/>; such maps are not read yet and are reported as missing.
+    /// (FUN_1001c850 lists those holding a "????scn1" file; their BWDs are read from the archive). A map published by an
+    /// active mod (<see cref="ModMap"/>) is named by <see cref="ScenarioMapRef.ModMap"/> with the mod's id.
     /// Port addition with no counterpart in the original program.
     /// </summary>
     public sealed class ScenarioMaps
@@ -21,19 +21,38 @@ namespace MW2.Formats
             public string Subtitle = "";
             /// <summary>The MWM archive of a MercNet map, null for a mission of MW2.PRJ.</summary>
             public NetMission Archive;
-            public ScenarioMapRef Ref => new ScenarioMapRef { Source = ScenarioMapRef.Original, Mission = Prefix };
+            /// <summary>The map of a mod, null for a map of the game.</summary>
+            public ModMap Mod;
+            public ScenarioMapRef Ref => Mod != null
+                ? new ScenarioMapRef { Source = ScenarioMapRef.ModMap, Mission = Prefix, Mod = Mod.ModId }
+                : new ScenarioMapRef { Source = ScenarioMapRef.Original, Mission = Prefix };
             public override string ToString() => Title == Prefix ? Prefix : $"{Prefix}  {Title}";
         }
 
         public readonly List<Map> Maps = new List<Map>();
+        /// <summary>Every map folder of the active mods, with those that cannot be used (Map.Mod.Problem).</summary>
+        public readonly List<Map> ModMaps = new List<Map>();
 
         /// <summary>
         /// Lists the maps of the game. MercNet maps come first (they were made for free play), then the missions of the
         /// campaign and instant action; a prefix in both keeps the archive's map, as MercNet reads it.
         /// </summary>
-        public static ScenarioMaps Load(PrjArchive prj, string gameFolder)
+        public static ScenarioMaps Load(PrjArchive prj, string gameFolder, IEnumerable<(string id, string folder)> mods = null)
         {
             var maps = new ScenarioMaps();
+            // Maps of the active mods come first: they are why the mod was installed. A folder that names a map of the game
+            // would make the game's files shadow the mod's (the archive is read first), so it is refused.
+            foreach (var (id, modFolder) in mods ?? Enumerable.Empty<(string, string)>())
+                foreach (var m in ModMap.Scan(id, modFolder))
+                {
+                    if (m.Problem == null && prj != null && prj.TryFind("BWD", m.Id + "SCN1", out _))
+                        m.Problem = $"{m.Id} is the name of a mission of the game; rename the map folder";
+                    if (m.Problem == null && maps.ModMaps.Any(o => o.Mod.Id == m.Id))
+                        m.Problem = $"another mod already has a map {m.Id}";
+                    var entry = new Map { Prefix = m.Id, Title = m.Name, Subtitle = "Mod: " + id, Mod = m };
+                    if (m.Problem == null) maps.Maps.Add(entry);
+                    maps.ModMaps.Add(entry);
+                }
             string folder = Path.Combine(gameFolder ?? "", "MISSIONS");
             if (Directory.Exists(folder))
                 foreach (var file in Directory.GetFiles(folder, "*.mwm").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
@@ -133,17 +152,27 @@ namespace MW2.Formats
         }
 
         public Map Find(string prefix) =>
-            Maps.FirstOrDefault(m => string.Equals(m.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
+            Maps.FirstOrDefault(m => m.Mod == null && string.Equals(m.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
 
         public Map Find(ScenarioMapRef map) =>
-            map != null && map.Source == ScenarioMapRef.Original ? Find(map.Mission) : null;
+            map == null ? null
+            : map.Source == ScenarioMapRef.Original ? Maps.FirstOrDefault(m => m.Mod == null && string.Equals(m.Prefix, map.Mission, StringComparison.OrdinalIgnoreCase))
+            : map.Source == ScenarioMapRef.ModMap ? Maps.FirstOrDefault(m => m.Mod != null && string.Equals(m.Prefix, map.Mission, StringComparison.OrdinalIgnoreCase) &&
+                                                                        string.Equals(m.Mod.ModId, map.Mod, StringComparison.OrdinalIgnoreCase))
+            : null;
 
         /// <summary>Why the map cannot be used, or null.</summary>
         public string Problem(ScenarioMapRef map)
         {
             if (map == null || string.IsNullOrEmpty(map.Mission)) return "The scenario has no map: choose one with MAP.";
             if (map.Source == ScenarioMapRef.ModMap)
-                return $"The map {map.Mission} of the mod {map.Mod} cannot be used: maps from mods are not supported yet.";
+            {
+                if (Find(map) != null) return null;
+                var bad = ModMaps.FirstOrDefault(m => string.Equals(m.Prefix, map.Mission, StringComparison.OrdinalIgnoreCase) &&
+                                                      string.Equals(m.Mod.ModId, map.Mod, StringComparison.OrdinalIgnoreCase));
+                return bad != null ? $"The map {map.Mission} of the mod {map.Mod} cannot be used: {bad.Mod.Problem}."
+                    : $"The map {map.Mission} needs the mod {map.Mod}: install it and turn it on in Options -> Mods.";
+            }
             if (map.Source != ScenarioMapRef.Original) return $"Unknown map source \"{map.Source}\".";
             return Find(map.Mission) == null ? $"The map {map.Mission} is not in this copy of the game." : null;
         }
@@ -152,7 +181,27 @@ namespace MW2.Formats
         public Func<string, byte[]> LooseFiles(ScenarioMapRef map)
         {
             var found = Find(map);
-            return found?.Archive != null ? found.Archive.Bwd : (Func<string, byte[]>)null;
+            return found?.Mod != null ? found.Mod.Bwd : found?.Archive != null ? found.Archive.Bwd : (Func<string, byte[]>)null;
+        }
+
+        /// <summary>
+        /// Makes the map readable for Mw2MissionBuilder until disposed: its loose BWDs (Mission.LooseBwd) and, for a mod's
+        /// map, its own POLY models in <paramref name="prj"/>.
+        /// </summary>
+        public IDisposable Open(ScenarioMapRef map, PrjArchive prj)
+        {
+            var found = Find(map);
+            if (found?.Mod != null) return found.Mod.Open(prj);
+            var previous = Mission.LooseBwd;
+            Mission.LooseBwd = LooseFiles(map);
+            return new Restore(() => Mission.LooseBwd = previous);
+        }
+
+        sealed class Restore : IDisposable
+        {
+            Action _close;
+            public Restore(Action close) => _close = close;
+            public void Dispose() { _close?.Invoke(); _close = null; }
         }
     }
 }

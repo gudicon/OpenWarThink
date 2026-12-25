@@ -16,6 +16,7 @@ namespace MW2.Autopilot
         public string output = "", mode = "Fair", tactic = "Balanced", mekFile = "";
         public int attempts = 1, seed = 12345, attempt = 1;
         public float timeout = 600f, speed = 1f;
+        public int simulationHz = 60;   // game frames per game second: the original's step depends on it
         public bool child, invulnerable, quit, headless;
 
         public static MissionTestPlan Parse(string[] args)
@@ -39,6 +40,7 @@ namespace MW2.Autopilot
                     case "--seed": p.seed = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--timeout": p.timeout = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--speed": p.speed = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--sim-hz": p.simulationHz = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--mode": p.mode = Next(); break;
                     case "--tactic": p.tactic = Next(); break;
                     case "--invulnerable": p.invulnerable = true; break;
@@ -54,6 +56,7 @@ namespace MW2.Autopilot
             if (attempts < 1 || attempts > 100000 || attempt < 1) throw new ArgumentException("Attempts must be 1..100000");
             if (float.IsNaN(timeout) || float.IsInfinity(timeout) || timeout < 1 || timeout > 86400) throw new ArgumentException("Timeout must be 1..86400 seconds");
             if (float.IsNaN(speed) || speed < 1 || speed > 16) throw new ArgumentException("Speed must be 1..16");
+            if (simulationHz < 10 || simulationHz > 181) throw new ArgumentException("Simulation rate must be 10..181");
             if (mode != "Fair" && mode != "Validation") throw new ArgumentException("Mode must be Fair or Validation");
             if (invulnerable && mode != "Validation") throw new ArgumentException("Invulnerability is allowed only in Validation");
             if (!Enum.TryParse<PilotTactic>(tactic, out _)) throw new ArgumentException("Unknown tactic " + tactic);

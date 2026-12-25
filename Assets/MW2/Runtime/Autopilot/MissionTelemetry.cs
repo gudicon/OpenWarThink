@@ -255,8 +255,8 @@ namespace MW2.Autopilot
                 power = u.PowerState, poweredDown = u.PoweredDown, shutdown = u.ShutDown, destroyed = u.Destroyed,
                 legLost = u.LegLost, speedFactor = u.SpeedFactor, heat = u.Heat, trigger = u.Trigger,
                 targetId = u.Target != null ? u.Target.GetInstanceID() : 0,
-                aiState = ai != null ? ai.PilotState.ToString() : _pilot.State.ToString(),
-                aiStatus = ai != null ? ai.Status : _pilot.Reason, deathSource = u.DeathSourceName,
+                aiState = ai != null ? ai.PilotState.ToString() : u.IsPlayer ? _pilot.State.ToString() : "no pilot",
+                aiStatus = ai != null ? ai.Status : u.IsPlayer ? _pilot.Reason : "", deathSource = u.DeathSourceName,
                 x = v.x, y = v.y, z = v.z, front = u.Front, rear = u.Rear, structure = u.Internal };
         }
         void TacticalSnapshot(string kind)

@@ -54,6 +54,15 @@ namespace MW2.Formats
         /// <summary>Ground texture is drawn only when tile_ground / 128 is above 1/128 (0x100538a0 clears DAT_1009e930).</summary>
         public bool HasGround => TileGround / 128f > 0.0078125f;
 
+        /// <summary>
+        /// Port addition: a file in the same format that is read before the game's (a mod map's skygnd.par), or null.
+        /// </summary>
+        public static string LoosePath;
+
+        /// <summary>The line of <paramref name="prefix"/>: from <see cref="LoosePath"/> if it has one, else from the game's file.</summary>
+        public static SkyGround LoadWithLoose(string gamePath, string prefix) =>
+            (LoosePath != null ? Load(LoosePath, prefix) : null) ?? Load(gamePath, prefix);
+
         public static SkyGround Load(string path, string prefix)
         {
             if (!File.Exists(path)) return null;

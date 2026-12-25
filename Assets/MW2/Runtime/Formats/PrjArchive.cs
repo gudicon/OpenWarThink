@@ -93,8 +93,58 @@ namespace MW2.Formats
 
         public byte[] Read(in Entry entry)
         {
+            if (entry.Offset < 0 && _overlay.TryGetValue(entry.Tag + ":" + entry.Id, out var bytes)) return bytes;
             _stream.Position = entry.Offset;
             return _reader.ReadBytes(entry.Size);
+        }
+
+        readonly Dictionary<string, byte[]> _overlay = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Port addition: resources of a mod's map (its own POLY models) added to the archive's index until the returned
+        /// object is disposed. An id or name the archive already has is refused, so a mod cannot replace a game resource.
+        /// </summary>
+        public IDisposable Overlay(string tag, IEnumerable<(int id, string name, byte[] data)> resources)
+        {
+            var added = new List<Entry>();
+            if (!_byTag.TryGetValue(tag, out var list)) _byTag[tag] = list = new List<Entry>();
+            try
+            {
+                foreach (var (id, name, data) in resources)
+                {
+                    if (list.Exists(e => e.Id == id) || _byName.ContainsKey(tag + ":" + name))
+                        throw new InvalidDataException($"{tag} {id} {name} already exists in the game's archive");
+                    var entry = new Entry(tag, id, name, -1, data.Length);
+                    list.Add(entry);
+                    _byName[tag + ":" + name] = entry;
+                    _overlay[tag + ":" + id] = data;
+                    added.Add(entry);
+                }
+            }
+            catch
+            {
+                Remove(list, added);
+                throw;
+            }
+            return new OverlayScope(() => Remove(list, added));
+        }
+
+        void Remove(List<Entry> list, List<Entry> added)
+        {
+            foreach (var e in added)
+            {
+                list.RemoveAll(x => x.Offset < 0 && x.Id == e.Id);
+                _byName.Remove(e.Tag + ":" + e.Name);
+                _overlay.Remove(e.Tag + ":" + e.Id);
+            }
+            added.Clear();
+        }
+
+        sealed class OverlayScope : IDisposable
+        {
+            Action _close;
+            public OverlayScope(Action close) => _close = close;
+            public void Dispose() { _close?.Invoke(); _close = null; }
         }
 
         public byte[] Read(string tag, string name) =>

@@ -263,15 +263,24 @@ namespace MW2.Autopilot
             return true;
         }
 
-        bool HoldingNav => Director != null && !string.IsNullOrEmpty(HoldNav) &&
-            Director.PlayerNavs.Exists(n => string.Equals(n.File, HoldNav, StringComparison.OrdinalIgnoreCase) ||
+        bool HoldingNav => FindHoldNav(out _);
+
+        /// <summary>A selectable nav by file or name; a hidden one (type 0, as in MCC3) only by its exact file name.</summary>
+        bool FindHoldNav(out Mw2MissionDirector.NavInfo nav)
+        {
+            nav = default;
+            if (Director == null || string.IsNullOrEmpty(HoldNav)) return false;
+            var navs = Director.PlayerNavs;
+            int at = navs.FindIndex(n => string.Equals(n.File, HoldNav, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(n.Name, HoldNav, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) at = (navs = Director.Navs).FindIndex(n => string.Equals(n.File, HoldNav, StringComparison.OrdinalIgnoreCase));
+            if (at >= 0) nav = navs[at];
+            return at >= 0;
+        }
 
         internal bool ApplyHoldNav(ref PilotControls controls)
         {
-            if (!HoldingNav) return false;
-            var nav = Director.PlayerNavs.Find(n => string.Equals(n.File, HoldNav, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(n.Name, HoldNav, StringComparison.OrdinalIgnoreCase));
+            if (!FindHoldNav(out var nav)) return false;
             float radius = Mathf.Max(20f, (nav.Radius > 0 ? nav.Radius : 100f) * 0.75f);
             var delta = nav.Position - transform.position; delta.y = 0;
             if (delta.magnitude > radius)

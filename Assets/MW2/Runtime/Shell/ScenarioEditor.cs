@@ -168,8 +168,8 @@ namespace MW2.Shell
                     m.Weather = null;
                     m.CdTrack = -1;
                 };
-                Mission.LooseBwd = maps.LooseFiles(_state.Scenario.Map);
-                _map = Mw2MissionBuilder.Build(_shell.Prj, _shell.GameFolder, map.Prefix, null, 1, null);
+                using (maps.Open(_state.Scenario.Map, _shell.Prj))
+                    _map = Mw2MissionBuilder.Build(_shell.Prj, _shell.GameFolder, map.Prefix, null, 1, null);
             }
             catch (Exception e)
             {
@@ -179,7 +179,6 @@ namespace MW2.Shell
             finally
             {
                 Mw2MissionBuilder.MissionOverride = null;
-                Mission.LooseBwd = null;
             }
             if (_map == null)
             {
@@ -433,11 +432,16 @@ namespace MW2.Shell
             var tile = new GUIStyle(_big.Option) { richText = true, fontSize = Mathf.RoundToInt(_big.FontSize * 0.8f) };
             float inner = tileWidth - tile.padding.horizontal;
             string grey = ColorUtility.ToHtmlStringRGB(ShellOptionsLook.Grey);
-            foreach (bool mercNet in new[] { true, false })
+            // Maps of the active mods (with the folders that cannot be used and why), MercNet maps, missions of the game.
+            var broken = ScenarioRun.Maps(_shell).ModMaps.Where(m => m.Mod.Problem != null).ToList();
+            foreach (int section in new[] { 0, 1, 2 })
             {
-                var maps = all.Where(m => (m.Archive != null) == mercNet).ToList();
-                if (maps.Count == 0) continue;
-                _bigChrome.Caption(Mw2Lang.Tr(mercNet ? "MERCNET MAPS" : "MISSIONS OF THE GAME"));
+                var maps = all.Where(m => section == 0 ? m.Mod != null : section == 1 ? m.Archive != null : m.Mod == null && m.Archive == null).ToList();
+                if (maps.Count == 0 && (section != 0 || broken.Count == 0)) continue;
+                _bigChrome.Caption(Mw2Lang.Tr(section == 0 ? "MAPS OF MODS" : section == 1 ? "MERCNET MAPS" : "MISSIONS OF THE GAME"));
+                if (section == 0)
+                    foreach (var m in broken)
+                        GUILayout.Label(EscapeRich($"{m.Prefix} ({m.Mod.ModId}): {m.Mod.Problem}"), note);
                 for (int i = 0; i < maps.Count; i += columns)
                 {
                     GUILayout.BeginHorizontal();

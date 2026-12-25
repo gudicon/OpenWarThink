@@ -111,7 +111,7 @@ namespace MW2
 
         /// <summary>FUN_100643e1 for an AI pilot (state handlers 0x10009cd7).</summary>
         public bool AiAvoid(float bearing, ref float turnControl, ref float throttleControl) =>
-            AvoidObstacles((int)_clock, false, bearing, ref turnControl, ref throttleControl);
+            !Fixed && AvoidObstacles((int)_clock, false, bearing, ref turnControl, ref throttleControl);
 
         /// <summary>FUN_1000ac7d for the player on autopilot: +0xfc - heading, wrapped.</summary>
         float AutopilotBearing(Vector3 navPosition)

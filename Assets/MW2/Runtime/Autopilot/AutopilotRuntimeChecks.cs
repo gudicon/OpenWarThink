@@ -1349,6 +1349,7 @@ namespace MW2.Autopilot
             CheckCareerRoute(shell);
             CheckRandomCareerReload(shell);
             CheckLut4ObjectiveCapacity(shell);
+            CheckFixedUnitPilots(shell);
             shell.Anims.Clear(); shell.Handler = null; shell.Surface = null;
         }
 
@@ -1394,6 +1395,29 @@ namespace MW2.Autopilot
             finally
             {
                 if (fixtureRoot != null) DestroyImmediate(fixtureRoot);
+                if (scene != null) DestroyImmediate(scene);
+                foreach (var unit in Mw2MechCombat.All.ToArray())
+                    if (unit != null && !previousUnits.Contains(unit)) DestroyImmediate(unit.gameObject);
+            }
+        }
+
+        // Gamepiece type 3 has handlers of its own (0x100587e0, 0x10058b17): no ANIM, but a pilot like any other unit.
+        void CheckFixedUnitPilots(MW2.Shell.Mw2Shell shell)
+        {
+            var previousUnits = new HashSet<Mw2MechCombat>(Mw2MechCombat.All);
+            GameObject scene = null;
+            try
+            {
+                scene = Mw2MissionBuilder.Build(shell.Prj, Plan.gameFolder, "MCC3", "COMMANDO", 1, "CMD00STD");
+                scene.GetComponent<Mw2MissionDirector>().enabled = false;
+                var guns = scene.GetComponentsInChildren<Mw2MechCombat>(true).Where(u => u.GamepieceType == 3).ToArray();
+                Check(guns.Length == 3, "MCC3 builds its three artillery pieces of gamepiece type 3");
+                Check(guns.All(u => u.GetComponent<Mw2MechAI>() != null && u.GetComponent<Mw2MechAnimator>() == null &&
+                        u.TryGetComponent<Mw2MechController>(out var c) && c.Fixed && !c.KeyboardControl),
+                    "Artillery of MCC3 has a pilot and a body that never moves");
+            }
+            finally
+            {
                 if (scene != null) DestroyImmediate(scene);
                 foreach (var unit in Mw2MechCombat.All.ToArray())
                     if (unit != null && !previousUnits.Contains(unit)) DestroyImmediate(unit.gameObject);

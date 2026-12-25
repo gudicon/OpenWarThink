@@ -8,9 +8,15 @@ namespace MW2
     /// 181 Hz game clock. The player's keys are those of the game folder's inputw.map / gamekey.map, read through the
     /// original input layer (Mw2Input); see ReadKeyboard for the control block channels used here.
     /// </summary>
-    [RequireComponent(typeof(Mw2MechAnimator))]
     public partial class Mw2MechController : MonoBehaviour
     {
+        /// <summary>
+        /// A gamepiece of type 3 (turrets, SAM sites, buildings). Its handlers in the table 0x1008f3e0 are 0x100587e0 (setup),
+        /// 0x10058a32 and 0x10058b17 (control): the pilot, weapons, heat and torso run as for a mech, but nothing moves or
+        /// turns the body, there is no ANIM and the top speed (+0xdb8) stays 0.
+        /// </summary>
+        [Tooltip("Gamepiece type 3: turret, SAM site or building; it aims and fires but never moves.")]
+        public bool Fixed;
         [Tooltip("Walking MP from the MEK resource (MEK[1]); max speed = MP * 10.74 km/h.")]
         public int WalkingMp = 3;
         [Tooltip("Jump MP from MEK[2]; zero means no jump jets.")]
@@ -138,7 +144,14 @@ namespace MW2
                 _camera = Camera.main.transform;
                 _cameraOffset = _camera.position - transform.position;
             }
-            _animator = GetComponent<Mw2MechAnimator>();
+            if (Fixed)
+            {
+                HeadingDeg = transform.eulerAngles.y;
+                AltitudeUnits = transform.position.y / PolyModel.UnitsToMeters;
+                _groundUnits = Mw2Ground.Height(transform.position) / PolyModel.UnitsToMeters;
+                return;
+            }
+            if (!TryGetComponent(out _animator)) _animator = gameObject.AddComponent<Mw2MechAnimator>();
             _animator.ExternalClock = true;
             _motion = new MechMotion(WalkingMp, 0, JumpMp);
             _motion.Gravity = PlanetGravity;
@@ -150,8 +163,18 @@ namespace MW2
             _motion.Heading = transform.eulerAngles.y;
         }
 
+        /// <summary>0x10058b17: outside power state 2 the torso and tilt targets and the controls are zero.</summary>
+        void UpdateFixed()
+        {
+            HeadingDeg = transform.eulerAngles.y;
+            if (PowerEnabled) return;
+            Throttle = Turn = 0;
+            if (TryGetComponent<Mw2TorsoTwist>(out var twist)) twist.Target = twist.PitchTarget = 0f;
+        }
+
         void Update()
         {
+            if (Fixed) { UpdateFixed(); return; }
             if (KeyboardControl && TryGetComponent<Mw2MechCombat>(out var playerCombat) && playerCombat.IsPlayer)
                 ReadCheats();
             if (KeyboardControl && PowerEnabled) ReadKeyboard();

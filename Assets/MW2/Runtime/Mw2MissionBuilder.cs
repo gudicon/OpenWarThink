@@ -163,9 +163,10 @@ namespace MW2
                 placed += p;
                 skipped += s;
                 // TSK class 4: looping sounds at area nodes (fires, windmills, taxiing jets, crowds; 0x1000e68f).
-                if (prj.TryFind("BWD", file, out var areaEntry))
+                // The area file as Mission.Load read it: the archive's, else a loose one (a MercNet or mod map).
+                var areaData = prj.TryFind("BWD", file, out var areaEntry) ? prj.Read(areaEntry) : Mission.LooseBwd?.Invoke(file);
+                if (areaData != null)
                 {
-                     var areaData = prj.Read(areaEntry);
                      AttachMaterialTasks(prj, polyById, nodes, areaNodes, palette, areaData);
                     // TSK class 0 (0x1000e170): the valid IVA1ARE1 windmill tasks rotate model Z.
                      foreach (var (node, angle, ticks) in BwdSkeleton.DecodeRotationTasks(areaData))
@@ -311,7 +312,7 @@ namespace MW2
             }
 
             string skyGroundPath = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(prj.FilePath), "SKYGND.PAR");
-            var skyGround = SkyGround.Load(skyGroundPath, mission.Prefix);
+            var skyGround = SkyGround.LoadWithLoose(skyGroundPath, mission.Prefix);
             if (skyGround == null) Debug.LogWarning($"MW2: {skyGroundPath} has no line for {mission.Prefix}; DLL defaults (no fog)");
             var ground = skyGround == null || skyGround.HasGround ? TextureFor(0x100 + 0x4a) : null;
             // Ground_DrawTextured 0x100019c1 draws nothing when key 0x14a has no texture (Texture_Lookup = -1).
@@ -1056,8 +1057,22 @@ namespace MW2
                         combat.PlanetTemperature = mission.Temperature;
                         combat.HostileAtmosphere = mission.HostileAtmosphere;
                     }
+                    // Gamepiece type 3 (turret, SAM site, building): 0x100587e0 gives it a pilot (0x10007f35) and 0x10058b17 runs
+                    // AI_UpdatePilot and Weapons_Update every update, so it aims and fires from where it stands.
+                    bool fixedUnit = !walkingMech && go.TryGetComponent<Mw2MechCombat>(out var fixedCombat) && fixedCombat.GamepieceType == 3;
+                    if (fixedUnit && !Mw2MechCombat.NetGame)
+                    {
+                        var stand = go.AddComponent<Mw2MechController>();
+                        stand.Fixed = true;
+                        stand.KeyboardControl = false;
+                        stand.FollowCamera = false;
+                        stand.WalkingMp = stand.JumpMp = 0;
+                        stand.CollisionRadius = go.GetComponent<Mw2MechCombat>().ModelRadius;
+                        stand.PlanetGravity = mission.Gravity;
+                        if (go.TryGetComponent<Mw2TorsoTwist>(out var turret)) turret.TorsoPitchShare = 0f;
+                    }
                     // Network players are other machines' mechs: FirstExternalCtrl 0x10020739 gives them no pilot.
-                    if (walkingMech && !Mw2MechCombat.NetGame)
+                    if ((walkingMech || fixedUnit) && !Mw2MechCombat.NetGame)
                     {
                         var ai = go.AddComponent<Mw2MechAI>();
                         ai.Director = director;

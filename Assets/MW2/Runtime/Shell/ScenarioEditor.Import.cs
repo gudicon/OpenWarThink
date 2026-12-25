@@ -25,10 +25,8 @@ namespace MW2.Shell
             _importNotes.Clear();
             Mission mission;
             var maps = ScenarioRun.Maps(_shell);
-            Mission.LooseBwd = maps.LooseFiles(map.Ref);
-            try { mission = Mission.Load(_shell.Prj, map.Prefix); }
+            try { using (maps.Open(map.Ref, _shell.Prj)) mission = Mission.Load(_shell.Prj, map.Prefix); }
             catch (System.Exception e) { _status = Mw2Lang.Format("The mission could not be read: %s", e.Message); return null; }
-            finally { Mission.LooseBwd = null; }
             string title = map.Title == map.Prefix ? map.Prefix : map.Prefix + " " + map.Title;
             var s = ScenarioImport.FromMission(mission, map.Ref, title, _importNotes);
             if (string.IsNullOrEmpty(s.Description)) s.Description = map.Subtitle ?? "";

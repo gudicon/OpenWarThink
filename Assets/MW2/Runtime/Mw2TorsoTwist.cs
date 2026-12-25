@@ -25,6 +25,9 @@ namespace MW2
         [Tooltip("Requested pitch in degrees, up positive (control block +0).")]
         public float PitchTarget;
 
+        [Tooltip("Part of the weapon pitch the torso takes: half for a mech (0x1003880d, flag 0x2000), none for a turret (0x10058a32).")]
+        public float TorsoPitchShare = 0.5f;
+
         [Header("Read-only")]
         public float Current;
         public float Pitch;
@@ -101,10 +104,10 @@ namespace MW2
             // The arm mount receives the remaining elevation relative to the torso, so the weapons still aim at
             // the full angle. The torso pitch is about the body's cross axis, ahead of the torso yaw.
             if (Pivot != null)
-                Pivot.localRotation = Quaternion.Euler(-Pitch * 0.5f, 0, 0) * Quaternion.Euler(0, Current, 0);
+                Pivot.localRotation = Quaternion.Euler(-Pitch * TorsoPitchShare, 0, 0) * Quaternion.Euler(0, Current, 0);
             if (PitchNode != null && PitchPivot == null) SetPitchNode(PitchNode); // existing serialized mechs
             if (PitchPivot != null)
-                PitchPivot.localRotation = Quaternion.Euler(-Pitch * (Pivot != null && PitchPivot.IsChildOf(Pivot) ? 0.5f : 1f), 0, 0);
+                PitchPivot.localRotation = Quaternion.Euler(-Pitch * (Pivot != null && PitchPivot.IsChildOf(Pivot) ? 1f - TorsoPitchShare : 1f), 0, 0);
         }
     }
 }

@@ -105,13 +105,15 @@ namespace MW2.Shell
         public Scenario Scenario => _scenario;
         public IReadOnlyList<string> Log => _log;
 
-        /// <summary>The maps of the game (read once per game folder).</summary>
+        /// <summary>The maps of the game and of the active mods (read again when the game folder or the mods change).</summary>
         public static ScenarioMaps Maps(Mw2Shell shell)
         {
-            if (_maps == null || _mapsFolder != shell.GameFolder)
+            var mods = Mw2Mods.Catalog.Active.Select(m => (m.Id, m.Folder)).ToList();
+            string key = shell.GameFolder + "|" + string.Join(";", mods.Select(m => m.Id + "=" + m.Folder));
+            if (_maps == null || _mapsFolder != key)
             {
-                _maps = ScenarioMaps.Load(shell.Prj, shell.GameFolder);
-                _mapsFolder = shell.GameFolder;
+                _maps = ScenarioMaps.Load(shell.Prj, shell.GameFolder, mods);
+                _mapsFolder = key;
             }
             return _maps;
         }
@@ -156,8 +158,8 @@ namespace MW2.Shell
                 Mw2MechCombat.NetGame = false;
                 Mw2MissionDirector.PlayerTeam = 0;
                 Mw2MissionBuilder.MissionOverride = m => compiled = ScenarioCompiler.Apply(m, copy);
-                Mission.LooseBwd = Maps(shell).LooseFiles(copy.Map);
-                root = Mw2MissionBuilder.Build(shell.Prj, shell.GameFolder, map.Prefix, NetMechTable.Model8(player.Model).ToLowerInvariant(), 1, player.Mek);
+                using (Maps(shell).Open(copy.Map, shell.Prj))
+                    root = Mw2MissionBuilder.Build(shell.Prj, shell.GameFolder, map.Prefix, NetMechTable.Model8(player.Model).ToLowerInvariant(), 1, player.Mek);
             }
             catch (Exception e)
             {
@@ -167,7 +169,6 @@ namespace MW2.Shell
             finally
             {
                 Mw2MissionBuilder.MissionOverride = null;
-                Mission.LooseBwd = null;
             }
             Mw2MissionDirector director = null;
             if (error == null && (root == null || !root.TryGetComponent(out director) || director.Player == null))
