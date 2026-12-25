@@ -130,6 +130,7 @@ namespace MW2
                 member._stateStack.Clear();
                 member._stateStack.Push(((AiState)state, chosen));
             }
+            member._orderPilotFlags |= TargetByOrder | PilotModeFlags(order);
         }
 
         /// <summary>FUN_1000a3b9: +0xc = 819.2 * bearing / 45, +-819.2 beyond +-45 degrees.</summary>

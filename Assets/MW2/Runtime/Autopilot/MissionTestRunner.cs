@@ -117,7 +117,13 @@ namespace MW2.Autopilot
                 using (var prj = new PrjArchive(Path.Combine(_plan.gameFolder, "MW2.PRJ")))
                 {
                     string prefix = MissionCatalog.Prefix(_plan.missions);
-                    if (!prj.TryFind("BWD", prefix + "SCN1", out _)) throw new InvalidOperationException("Missing original mission " + prefix);
+                    if (!string.IsNullOrEmpty(_plan.randomContract))
+                    {
+                        var contract = RandomContract.Generate(prj, _plan.gameFolder, _plan.randomContract, (uint)_plan.seed);
+                        contract.Save(_plan.output);
+                        Mission.LooseBwd = contract.ReadLoose;
+                    }
+                    else if (!prj.TryFind("BWD", prefix + "SCN1", out _)) throw new InvalidOperationException("Missing original mission " + prefix);
                     mission = Mission.Load(prj, prefix);
                     byte[] mek = string.IsNullOrEmpty(_plan.mekFile) ? null : File.ReadAllBytes(_plan.mekFile);
                     var root = Mw2MissionBuilder.Build(prj, _plan.gameFolder, prefix, _plan.mech, 1, _plan.mek, playerMekData: mek);
@@ -128,6 +134,7 @@ namespace MW2.Autopilot
                 }
             }
             catch (Exception e) { failure = e; }
+            finally { Mission.LooseBwd = null; }
             // Let controller, weapons, objectives and AI initialize in their normal Unity lifecycle.
             yield return null; yield return null;
             if (failure != null || _startupErrors.Count > 0)
@@ -153,8 +160,12 @@ namespace MW2.Autopilot
                 yield return null;
                 _telemetry.Sample();
                 _status = director.MissionId + " " + director.MissionTime.ToString("0.0") + "s " + pilot.State;
-                var outcome = RunOutcome.Evaluate(_telemetry.HasErrors, pilot.Combat.Destroyed, director.MissionResult.ToString(),
-                    director.MissionTime, _plan.timeout, pilot.Sensors.HasTarget, pilot.Navigation.Recoveries, pilot.Combat.DeathSourceName);
+                // A tour looks at the units, not at the outcome: it goes on after the mission is decided and ends a minute
+                // after its last stop.
+                bool touring = pilot.Tour != null;
+                float deadline = touring && pilot.Tour.DoneAt >= 0 ? Mathf.Min(_plan.timeout, pilot.Tour.DoneAt + 60f) : _plan.timeout;
+                var outcome = RunOutcome.Evaluate(_telemetry.HasErrors, pilot.Combat.Destroyed, touring ? "Running" : director.MissionResult.ToString(),
+                    director.MissionTime, deadline, pilot.Sensors.HasTarget, pilot.Navigation.Recoveries, pilot.Combat.DeathSourceName);
                 if (outcome != null) { result = outcome.result; classification = outcome.classification; reason = outcome.reason; }
             }
             try { _telemetry.Finish(result, classification, reason); _telemetry = null; }

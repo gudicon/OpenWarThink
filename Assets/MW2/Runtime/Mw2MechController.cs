@@ -518,6 +518,8 @@ namespace MW2
         /// </summary>
         void ApplyImpact(Mw2MechCombat self)
         {
+            // AI_UpdatePilot 0x10008407, the player's branch: running into a unit of side 1 counts as an attack on it.
+            if (self.IsPlayer && _wallUnit != null && _wallUnit.Side == 1) self.Attacking = _wallUnit;
             bool net = Mw2MechCombat.NetGame && _wallUnit != null && _wallNormal.y > 0.866f;
             if (net) return;
             Vector3 other = Vector3.zero;
@@ -539,8 +541,11 @@ namespace MW2
             if (TryGetComponent<Mw2Cockpit>(out var cockpit)) cockpit.Jolt(_wallNormal.x, _wallNormal.y, _wallNormal.z);
         }
 
+        internal string LastWall = "";   // test log only: the last scene object or unit run into
+
         float Collide(float oldX, float oldY, float oldZ)
         {
+            LastWall = "";
             _wallHit = _wallHitUnit = false;
             _wallUnit = null;
             _wallStructure = null;
@@ -611,12 +616,13 @@ namespace MW2
             _wallHit = true;
             _wallNormal = new Vector3(normal.X, normal.Y, normal.Z);
             _wallStructure = first.GetComponentInParent<Mw2Destructible>();
+            LastWall = first.name;
         }
 
         /// <summary>
         /// World_SegmentCast 0x10018cec: the nearest scene object, without GP models (flag 0x100: units, handled by
         /// CollideUnits) and type 6 spheres. Type 0/1 boxes use the original box test 0x10017f60 (a start inside clips to 0);
-        /// polygon objects use Unity rays both ways, as FirstHit. Returns the hit collider as the object handle.
+        /// polygon objects use Unity rays against front faces, as FirstHit. Returns the hit collider as the object handle.
         /// </summary>
         bool SceneSegmentCast(MechSegmentResponse.Segment s, out float hitClipped, out AiLeadPoint.Vector hitNormal, out Collider hitObject)
         {
@@ -642,13 +648,14 @@ namespace MW2
             var from = new Vector3(s.Start.X, s.Start.Y, s.Start.Z) * m;
             float range = s.CastLength * scale * m;
             var end = from + dir * range;
-            void Consider(RaycastHit h, float distance)
+            void Consider(RaycastHit h, float distance, bool back)
             {
                 var c = h.collider;
                 if (c.transform.IsChildOf(transform) || c.TryGetComponent<Mw2HitPart>(out _) ||
                     c.GetComponentInParent<Mw2MechCombat>() != null) return;
                 var surface = c.GetComponentInParent<Mw2Surface>();
-                if (surface != null && (surface.CollisionType == 6 || surface.UsesNativeBox && surface.AxisBox == c)) return;
+                if (surface != null && (surface.CollisionType == 6 || surface.UsesNativeBox && surface.AxisBox == c ||
+                                        back && surface.OneSided)) return;
                 long order = surface != null ? surface.CollisionOrder : 0;
                 float t = distance / (scale * m);
                 if (!SceneCollisionOrder.Precedes(t, order, clipped, bestOrder)) return;
@@ -656,9 +663,9 @@ namespace MW2
                 normal = new AiLeadPoint.Vector(h.normal.x, h.normal.y, h.normal.z);
             }
             foreach (var h in Physics.RaycastAll(from, dir, range, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
-                Consider(h, h.distance);
+                Consider(h, h.distance, false);
             foreach (var h in Physics.RaycastAll(end, -dir, range, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
-                Consider(h, range - h.distance);
+                Consider(h, range - h.distance, true);
             hitClipped = clipped; hitNormal = normal; hitObject = hitCollider;
             return hitCollider != null;
         }
@@ -692,6 +699,7 @@ namespace MW2
             }
             _wallHit = _wallHitUnit = true;
             _wallUnit = _contactUnit;
+            LastWall = _contactUnit.name;
             _wallNormal = (transform.position - _contactUnit.transform.position).normalized;
             _motion.X = body.X - offset.x / m; _motion.Y = body.Y - offset.y / m; _motion.Z = body.Z - offset.z / m;
             _motion.VelX = body.Vx; _motion.VelY = body.Vy; _motion.VelZ = body.Vz;

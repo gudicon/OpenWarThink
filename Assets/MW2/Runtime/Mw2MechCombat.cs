@@ -131,8 +131,9 @@ namespace MW2
         public int PilotCombatValue;
 
         /// <summary>
-        /// Unit this one is attacking: the player's target while the player fires on it (0x1000b392 records "mech X has
-        /// attacked mech Y"), an AI unit's target while it is in the attack state. Units attacked this way fight back (0x1000a058).
+        /// The unit the player attacked last: a shot of theirs hit it (0x10010f40) or they ran into it as an enemy (0x10008407).
+        /// 0x1000b392 writes it to the player's own pilot record ("mech X has attacked mech Y") as state Attack with that
+        /// target, so the unit fights back (0x1000a058). AI units are found by their own state and target instead.
         /// </summary>
         [NonSerialized] public Mw2MechCombat Attacking;
 
@@ -534,7 +535,6 @@ namespace MW2
             w.Timer = 0;
             w.Repeat = false;
             w.LockTarget = w.Def.LockOn && Locked ? Target : null;
-            if (IsPlayer && Target != null && Target.Side != Side) Attacking = Target;
         }
 
         /// <summary>
@@ -980,7 +980,7 @@ namespace MW2
         /// <summary>
         /// FUN_10018ad5: first scene object or model-sphere part that is not this unit.
         /// Types 0/1 use native box clipping, part type 6 native sphere clipping;
-        /// scene POLY faces remain Unity casts in both directions.
+        /// scene POLY faces are Unity casts from the front only (Mw2Surface.OneSided), other colliders both ways.
         /// </summary>
         public bool FirstHit(Vector3 from, Vector3 direction, float range, out Mw2ShotHit first)
         {
@@ -1001,7 +1001,7 @@ namespace MW2
             foreach (var h in Physics.RaycastAll(end, -direction, range, ~0, QueryTriggerInteraction.Ignore))
             {
                 float d = range - h.distance;
-                if (!Shootable(h.collider)) continue;
+                if (!Shootable(h.collider) || OneSided(h.collider)) continue;
                 long order = CollisionOrder(h.collider);
                 if (!SceneCollisionOrder.Precedes(d, order, best, bestOrder)) continue;
                 best = d; bestOrder = order; first = new Mw2ShotHit(h); first.distance = d;
@@ -1046,6 +1046,12 @@ namespace MW2
                 first = new Mw2ShotHit { collider = part.HitCollider, point = hitPoint, distance = distance, normal = normal.normalized };
             }
             return best < float.MaxValue;
+        }
+
+        static bool OneSided(Collider collider)
+        {
+            var surface = collider.GetComponentInParent<Mw2Surface>();
+            return surface != null && surface.OneSided;
         }
 
         /// <summary>0x10049159: shared GP/GT model activation, independent of Physics hit-array order.

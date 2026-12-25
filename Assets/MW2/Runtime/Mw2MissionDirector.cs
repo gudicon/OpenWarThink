@@ -77,6 +77,8 @@ namespace MW2
         public static int PlayerTeam;
         [Tooltip("DAT_100a70b0: the result is decided and the radio fell silent; the cockpit leaves the mission.")]
         public bool ExitRequested;
+        /// <summary>Port addition for test runs: a decided mission does not start the exit sequence.</summary>
+        internal bool StayAfterResult;
         /// <summary>
         /// Port extension point: false when the player's table has no 'M' entry and the mission is decided otherwise (a user
         /// scenario's triggers). Mission_CheckObjectives 0x100421e6 would count such a table as all done and win at once;
@@ -542,7 +544,7 @@ namespace MW2
             // sequence of Input_HandleCommands 0x10026391 and clears its timers.
             if (MissionResult != Result.Running)
             {
-                if (!ExitRequested && (Mw2Audio.Instance == null || Mw2Audio.Instance.RadioIdle)) ExitRequested = true;
+                if (!ExitRequested && !StayAfterResult && (Mw2Audio.Instance == null || Mw2Audio.Instance.RadioIdle)) ExitRequested = true;
                 return;
             }
             var player = Teams.Find(t => t.Team == PlayerTeam);

@@ -16,18 +16,20 @@ namespace MW2
         AiTarget _pilotTarget;
         AiTarget _eventTarget;
         AiTarget _pendingDetection;
+        AiTarget _nearestDetected;
         bool _engageAtWill;
         int _orderTable;
         // Pilot +0x17e low bits: FUN_1000bd7e maps MTBL PilotMode 1 -> 2, 2 -> 1.
-        // FUN_10009b73 does not run detection while either bit is set.
+        // FUN_10009b73 does not run detection while either bit is set. 0x40: the target came with the team's order
+        // (0x1000ba52, 0x1000c4c4); 0x20: it came as a reported detection (0x1000c0c2), which clears 0x40.
         int _orderPilotFlags;
+        const int TargetByReport = 0x20, TargetByOrder = 0x40;
 
         /// <summary>Team order to state and order-specific AIT (0x1000ba52, 0x1000bd9f).</summary>
         void RefreshPilotOrder()
         {
             var order = Director.Order(Team, Director.CurrentOrder(Team));
             uint mask = order?.Mask ?? 0x200u;
-            _orderPilotFlags = order?.PilotMode == 1 ? 2 : order?.PilotMode == 2 ? 1 : 0;
             int bit = 0;
             while (bit < 16 && (mask & (1u << bit)) == 0) bit++;
             _orderTable = AiTables.TableFor(bit, Leader == null);
@@ -39,7 +41,12 @@ namespace MW2
             if (initial == AiState.Follow && Leader != null)
                 target = TargetForLeader();
             EnterState(initial, target);
+            // After the state change, which sets the flags of its own (0x1000ba52).
+            _orderPilotFlags = (_orderPilotFlags & ~3) | TargetByOrder | PilotModeFlags(order);
         }
+
+        /// <summary>FUN_1000bd7e 0x1000bd7e.</summary>
+        static int PilotModeFlags(MissionOrder order) => order?.PilotMode == 1 ? 2 : order?.PilotMode == 2 ? 1 : 0;
 
         AiTarget TargetForLeader()
         {
@@ -65,6 +72,9 @@ namespace MW2
             if (!StateIsListed(state)) return;
             // FUN_1000a44f: leaving the attack state ends the maneuver (FUN_10063171) and zeroes the turn control.
             if (PilotState == AiState.Attack) { EndManeuver(); _turnControl = 0f; _controller.Turn = 0f; }
+            // FUN_1000a5e5 0x1000a5e5: fleeing and shutting down set the flags to 1; the player's team keeps only the low two.
+            if (state == AiState.Flee || state == AiState.Shutdown) _orderPilotFlags = 1;
+            else if (Team == 0 && state != AiState.Attack) _orderPilotFlags &= 3;
             PilotState = state;
             // AI_StateEntry 0x1000a5e5: Idle and the Silent/Shutdown fallthrough clear
             // throttle and cached flat range immediately, before any later state action.
@@ -128,7 +138,8 @@ namespace MW2
                 if (!EventFires(rule, out _eventTarget)) continue;
                 if (rule.Check == AiRule.TellLeader)
                 {
-                    ReportToLeader(_eventTarget);
+                    // 0x1000b48e reports pilot +0xdc, the nearest unit of the search, not the event's candidate.
+                    ReportToLeader(rule.Event == AiRule.Detect && _nearestDetected != null ? _nearestDetected : _eventTarget);
                     continue; // 0x1000b48e returns 0, so 0x1000854b checks the following rule.
                 }
                 if (rule.Check == AiRule.ClearStack) _stateStack.Clear();
@@ -160,10 +171,13 @@ namespace MW2
 
         void RetaliateAgainstAttacker()
         {
-            if ((_orderPilotFlags & 1) != 0 || !StateIsListed(AiState.Target)) return;
+            if ((_orderPilotFlags & 1) != 0) return;
             foreach (var unit in Mw2MechCombat.All)
             {
-                if (unit == null || unit.Destroyed || unit.Side == _combat.Side ||
+                if (unit == null || unit.Destroyed || unit.Side == _combat.Side) continue;
+                // The player's record gets state Attack with the unit a shot of theirs hit, or an enemy they ran into
+                // (0x1000b392 from 0x10010f40 and 0x10008407), and keeps it until the next one.
+                if (unit.IsPlayer ? unit.Attacking != _combat :
                     !unit.TryGetComponent<Mw2MechAI>(out var attacker) ||
                     attacker.PilotState != AiState.Attack ||
                     attacker._pilotTarget == null || attacker._pilotTarget.Kind != AiTarget.TargetKind.Unit ||
@@ -171,11 +185,64 @@ namespace MW2
                 if ((PilotState == AiState.Target || PilotState == AiState.Attack) &&
                     _pilotTarget != null && _pilotTarget.Kind == AiTarget.TargetKind.Unit && _pilotTarget.Unit == unit)
                     return;
+                // 0x10008a55: a teammate already on the attacker gives it up, unless the team's order sent it there.
+                var mate = OneAttackerPerTarget ? TeammateOn(unit) : null;
+                if (mate != null && mate.TryGetComponent<Mw2MechAI>(out var mateAi))
+                {
+                    if ((mateAi._orderPilotFlags & TargetByOrder) != 0) return;
+                    mateAi._stateStack.Clear();
+                    mateAi.EnterState(AiState.Idle, null);
+                }
+                if (!StateIsListed(AiState.Target)) return;
                 _stateStack.Clear();
                 _stateStack.Push((PilotState, _pilotTarget));
                 EnterState(AiState.Target, AiTarget.ForUnit(unit));
                 return;
             }
+        }
+
+        /// <summary>
+        /// The search of FUN_100098ff 0x100098ff for one unit: a member of the team other than this pilot that is already in
+        /// state Target or Attack against it; null for a defence order (mask 4). The player counts by the unit last hit.
+        /// </summary>
+        Mw2MechCombat TeammateOn(Mw2MechCombat unit)
+        {
+            if (Director?.Order(Team, Director.CurrentOrder(Team))?.Mask == 4) return null;
+            foreach (var mate in Mw2MechCombat.All)
+            {
+                if (mate == null || mate == _combat || mate.Destroyed) continue;
+                if (mate.IsPlayer ? Team == 0 && mate.Attacking == unit :
+                    mate.TryGetComponent<Mw2MechAI>(out var ai) && ai.Director == Director && ai.Team == Team &&
+                    (ai.PilotState == AiState.Target || ai.PilotState == AiState.Attack) &&
+                    ai._pilotTarget != null && ai._pilotTarget.Kind == AiTarget.TargetKind.Unit && ai._pilotTarget.Unit == unit)
+                    return mate;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Detection event 0x10009b73 with its search 0x100098ff: the units are walked in scene order; each one nearer than all
+        /// before becomes the nearest, and the candidate too unless a teammate is on it. With +0x1a8 the candidate decides, so
+        /// a team sends one pilot against one target; without it the nearest does. Both must be within the range (0x1000964c).
+        /// </summary>
+        bool Detects(List<AiTarget> choices, float range, out AiTarget candidate)
+        {
+            candidate = null; _nearestDetected = null;
+            if (Director.CurrentOrder(Team) < 0) return false;
+            AiTarget free = null, nearest = null;
+            float best = float.MaxValue;
+            foreach (var t in choices)
+            {
+                if (t.Destroyed) continue;
+                float d = FlatDistance(t);
+                if (d >= best) continue;
+                best = d; nearest = t;
+                if (TeammateOn(t.Unit) == null) free = t;
+            }
+            if (nearest != null && FlatDistance(nearest) < range) _nearestDetected = nearest;
+            candidate = OneAttackerPerTarget ? free : nearest;
+            if (candidate != null && FlatDistance(candidate) >= range) candidate = null;
+            return candidate != null;
         }
 
         void ReportToLeader(AiTarget target)
@@ -232,7 +299,9 @@ namespace MW2
                 foreach (var member in members)
                     if (member.Director == Director && member.Leader == null && member.CanAcceptDetection(true))
                     { chosen = member; break; }
-            chosen?.AcceptDetection(target);
+            if (chosen == null) return;
+            chosen.AcceptDetection(target);
+            chosen._orderPilotFlags = (chosen._orderPilotFlags | TargetByReport) & ~TargetByOrder;
         }
 
         bool CanAcceptDetection(bool checkPilotMode) =>
@@ -270,9 +339,9 @@ namespace MW2
                     foreach (var t in _candidates) if (t.Destroyed) { candidate = t; ReportDestroyedTarget(); return true; }
                     return false;
                 case AiRule.Detect:                                     // 0x10009b73
-                    if (_orderPilotFlags != 0) return false;
+                    if ((_orderPilotFlags & 3) != 0) return false;
                     FillCandidates(rule.A, _candidates);
-                    return PickNearest(_candidates, ResolveDistance(rule.B), out candidate);
+                    return Detects(_candidates, ResolveDistance(rule.B), out candidate);
                 case AiRule.Nearer:                                     // 0x1000964c
                     FillCandidates(rule.A, _candidates);
                     return PickNearest(_candidates, ResolveDistance(rule.B), out candidate);

@@ -2438,6 +2438,20 @@ namespace MW2.Autopilot
                 Check(!combat.FirstHit(Vector3.zero, Vector3.forward, 10, out _), "Disabled world-axis box is excluded from native segment queries");
                 box.enabled = true; scenery.transform.SetParent(observer.transform);
                 Check(!combat.FirstHit(Vector3.zero, Vector3.forward, 10, out _), "A unit's own world-axis box is excluded from native segment queries");
+                // 0x10019109: a scene polygon stops only a segment that comes from its front side.
+                var panel = new GameObject("One-sided polygon"); panel.transform.SetParent(root.transform);
+                var face = new Mesh { vertices = new[] { new Vector3(-1, -1, 0), new Vector3(-1, 1, 0), new Vector3(1, 1, 0), new Vector3(1, -1, 0) },
+                    triangles = new[] { 0, 1, 2, 0, 2, 3 } };      // front side looks to -Z
+                panel.AddComponent<MeshCollider>().sharedMesh = face;
+                var panelSurface = panel.AddComponent<Mw2Surface>();
+                foreach (int type in new[] { 2, 5, 7 })
+                {
+                    panelSurface.CollisionType = type;
+                    Check(combat.FirstHit(Vector3.back * 5, Vector3.forward, 10, out var front) && Mathf.Abs(front.distance - 5) < 0.001f &&
+                          !combat.FirstHit(Vector3.forward * 5, Vector3.back, 10, out _),
+                          "Scene polygon of type " + type + " blocks from the front and lets a segment through from behind");
+                }
+                DestroyImmediate(face);
             }
             finally
             {
@@ -3339,6 +3353,14 @@ namespace MW2.Autopilot
                         sceneTarget.GetValue(ai) == (refresh ? pilotTarget : request),
                         "Native no-lead cache/controls: due=" + due + ", pitch=" + pitch + ", bearing=" + inputBearing);
                 }
+                // 0x100057fe pushes the bearing itself, not its difference with the twist: a turned torso keeps its target.
+                foreach (float turned in new[] { 0f, 20f, 35f })
+                {
+                    twist.Current = turned; nextCheck.SetValue(ai, 200);
+                    fireDecision.Invoke(ai, new object[] { 100f });
+                    Check(twist.Target == 35, "Torso pan of a target at 100 degrees is 35 with the torso at " + turned);
+                }
+                twist.Current = 0;
                 // GP+5c participates even after the falling bit has changed to lying.
                 var bodyFall = (MechFall)typeof(Mw2MechController).GetField("_fall", flags).GetValue(gunController);
                 foreach (bool lying in new[] { false, true })
@@ -3684,6 +3706,39 @@ namespace MW2.Autopilot
                 receive.Invoke(pilots[0], new object[] { target });
                 Check(pilots[2].PilotState == AiState.Target && pilots[1].PilotState == AiState.Idle && pilots[0].PilotState == AiState.Idle,
                     "Detection assignment ranks load-time combat value rather than equal tonnage");
+
+                // FUN_100098ff / FUN_10009b73 / FUN_10008a55: one attacker per target, and answering the player's hit.
+                var savedAttack = enemy.Attacking;
+                try
+                {
+                    var choices = new List<AiTarget> { target };
+                    var detects = type.GetMethod("Detects", flags);
+                    bool Sees(Mw2MechAI ai) => (bool)detects.Invoke(ai, new object[] { choices, float.MaxValue, null });
+                    Check(pilots[2].PilotTarget.Unit == enemy && !Sees(pilots[1]), "A target a teammate attacks is not detected again (+0x1a8 set)");
+                    pilots[1].OneAttackerPerTarget = false;
+                    Check(Sees(pilots[1]), "Temper 2 (+0x1a8 clear) detects a target a teammate attacks");
+                    pilots[1].OneAttackerPerTarget = true;
+                    director.Teams[0].Orders[3].Mask = 4;
+                    Check(Sees(pilots[1]), "A defence order (mask 4) lets every pilot detect the same target");
+                    director.Teams[0].Orders[3].Mask = 0;
+
+                    var answer = type.GetMethod("RetaliateAgainstAttacker", flags);
+                    enemy.Attacking = null;
+                    foreach (var ai in pilots) ai.GetComponent<Mw2MechCombat>().Side = enemy.Side == 1 ? 0 : 1;
+                    pilots[1].PilotState = AiState.Silent;
+                    answer.Invoke(pilots[1], null);
+                    Check(pilots[1].PilotState == AiState.Silent, "A silent unit stays silent while nobody hits it");
+                    enemy.Attacking = pilots[1].GetComponent<Mw2MechCombat>();
+                    type.GetField("_orderPilotFlags", flags).SetValue(pilots[2], 0x40);
+                    answer.Invoke(pilots[1], null);
+                    Check(pilots[1].PilotState == AiState.Silent && pilots[2].PilotState == AiState.Target,
+                        "A teammate ordered against the attacker (0x40) keeps it");
+                    type.GetField("_orderPilotFlags", flags).SetValue(pilots[2], 0x20);
+                    answer.Invoke(pilots[1], null);
+                    Check(pilots[1].PilotState == AiState.Target && pilots[1].PilotTarget.Unit == enemy && pilots[2].PilotState == AiState.Idle,
+                        "The player's hit wakes a silent unit, which takes the attacker over from a teammate sent by a report");
+                }
+                finally { enemy.Attacking = savedAttack; }
             }
             finally { DestroyImmediate(root); }
         }

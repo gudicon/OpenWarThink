@@ -229,9 +229,10 @@ namespace MW2.Autopilot
         [Serializable] sealed class UnitObservation
         {
             public int id, gp, team, side, flags, armorFactor, power, targetId;
-            public string name, file, aiState, aiStatus, deathSource;
-            public bool destroyed, poweredDown, shutdown, legLost, trigger;
-            public float x, y, z, heat, speedFactor;
+            public string name, file, aiState, aiStatus, deathSource, wall, probe, aimBlocker;
+            public bool destroyed, poweredDown, shutdown, legLost, trigger, bodyFixed;
+            public float x, y, z, heat, speedFactor, heading, speed, throttle, turn, twist, ground;
+            public int[] fire;   // Mw2MechAI.FireTally
             public int[] front, rear, structure;
         }
         [Serializable] sealed class TacticalObservation
@@ -249,6 +250,8 @@ namespace MW2.Autopilot
         UnitObservation Observe(Mw2MechCombat u)
         {
             u.TryGetComponent<Mw2MechAI>(out var ai);
+            u.TryGetComponent<Mw2MechController>(out var body);
+            u.TryGetComponent<Mw2TorsoTwist>(out var twist);
             var v = u.transform.position;
             return new UnitObservation { id = u.GetInstanceID(), gp = u.GamepieceIndex, name = u.DisplayName,
                 file = u.SourceFile, team = u.Team, side = u.Side, flags = u.GamepieceFlags, armorFactor = u.ArmorFactor,
@@ -257,6 +260,11 @@ namespace MW2.Autopilot
                 targetId = u.Target != null ? u.Target.GetInstanceID() : 0,
                 aiState = ai != null ? ai.PilotState.ToString() : u.IsPlayer ? _pilot.State.ToString() : "no pilot",
                 aiStatus = ai != null ? ai.Status : u.IsPlayer ? _pilot.Reason : "", deathSource = u.DeathSourceName,
+                bodyFixed = body != null && body.Fixed, fire = ai != null ? ai.FireTally : null,
+                heading = body != null ? body.HeadingDeg : 0f, speed = body != null ? body.SpeedKph : 0f,
+                throttle = body != null ? body.Throttle : 0f, turn = body != null ? body.Turn : 0f,
+                wall = body != null ? body.LastWall : "", probe = body != null ? body.LastProbe : "", aimBlocker = ai != null ? ai.AimBlocker : "",
+                twist = twist != null ? twist.Current : 0f, ground = Mw2Ground.Height(v),
                 x = v.x, y = v.y, z = v.z, front = u.Front, rear = u.Rear, structure = u.Internal };
         }
         void TacticalSnapshot(string kind)

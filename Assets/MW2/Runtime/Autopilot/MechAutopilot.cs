@@ -22,6 +22,7 @@ namespace MW2.Autopilot
         public bool LanceEngageAtWill; // Ordinary select-all / engage command, sent once after power-up.
         public string HoldNav; // Explicit player order: hold the interior of a public NAV with ordinary controls.
         public float TravelBearing = float.NaN; // Explicit tester travel order; ordinary steering, no outcome or position writes.
+        public PilotTour Tour; // --pilot-tour: visits every NAV and sleeping unit, whatever the mission result.
         public PilotTactic Tactic;
         public PilotState State;
         public string Reason = "Manual control";
@@ -88,6 +89,7 @@ namespace MW2.Autopilot
             if (ordersAt >= 0 && ordersAt + 1 < arguments.Length) _ordersFile = arguments[ordersAt + 1];
             int holdAt = Array.IndexOf(arguments, "--pilot-hold-nav");
             if (holdAt >= 0 && holdAt + 1 < arguments.Length) HoldNav = arguments[holdAt + 1];
+            if (Array.IndexOf(arguments, "--pilot-tour") >= 0) { Tour = new PilotTour(); Director.StayAfterResult = true; }
             Navigation.UseMapRoute = Array.IndexOf(arguments, "--pilot-map-route") >= 0;
             FaceTarget = FaceTarget || Array.IndexOf(arguments, "--pilot-face-target") >= 0;
             LanceStandOff = LanceStandOff || Array.IndexOf(arguments, "--pilot-lance-standoff") >= 0;
@@ -308,7 +310,7 @@ namespace MW2.Autopilot
             var controls = new PilotControls { weapon = -1 };
             _now += Time.deltaTime;
             ReadPlayerOrders();
-            bool finished = Combat.Destroyed || Director.MissionResult != Mw2MissionDirector.Result.Running;
+            bool finished = Combat.Destroyed || Tour == null && Director.MissionResult != Mw2MissionDirector.Result.Running;
             if (!finished && _now >= _nextScan)
             {
                 _nextScan = _now + 0.1f;
@@ -352,6 +354,15 @@ namespace MW2.Autopilot
                 var destination = transform.position + new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle)) * 1000f;
                 Navigation.Drive(Controller, Combat, destination, 10f, _now, ref controls);
                 State = PilotState.Navigation; Reason = "Explicit travel bearing; no discretionary combat";
+                if (old != State) MissionTelemetry.Note("state", State + ": " + Reason);
+                return controls;
+            }
+            if (Tour != null && Tour.Update(Director, Combat, _now, out var stop, out bool wait))
+            {
+                if (Sensors.HasTarget) _combat.Aim(Combat, _twist, Sensors, Tactic, ref controls, GroupFire);
+                if (wait) { Navigation.Reset(); controls.throttle = 0; }
+                else Navigation.Drive(Controller, Combat, stop, 40f, _now, ref controls);
+                State = PilotState.Navigation; Reason = "Tour: " + Tour.Stop;
                 if (old != State) MissionTelemetry.Note("state", State + ": " + Reason);
                 return controls;
             }

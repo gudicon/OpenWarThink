@@ -17,6 +17,11 @@ namespace MW2
         void OnDisable() => All.Remove(this);
         internal bool UsesNativeBox => (CollisionType == 0 || CollisionType == 1) && AxisBox != null;
 
+        /// <summary>Types 2, 5 and 7 are tested polygon by polygon (0x1001855c, 0x100183d6), and the polygon test
+        /// 0x10019109 takes only a segment that starts in front of the face and goes against its normal: a face
+        /// seen from behind stops neither a shot nor a mech. Unity front faces have the same side.</summary>
+        internal bool OneSided => CollisionType == 2 || CollisionType == 5 || CollisionType == 7;
+
         /// <summary>Object box bounds 0x10019d1f / 0x10019e70 use transformed world
         /// vertices. A path rotation must change the world-axis box, not rotate its old shape.</summary>
         public bool RefreshWorldBox()

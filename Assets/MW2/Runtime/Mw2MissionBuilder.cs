@@ -958,8 +958,10 @@ namespace MW2
             foreach (var team in mission.Spawns.Where(sp => !sp.Player).GroupBy(sp => sp.Team))
             {
                 string formationName = team.Key < mission.InitialFormationNames.Length ? mission.InitialFormationNames[team.Key] : null;
-                var formation = mission.Formations.FirstOrDefault(f => string.Equals(f.Name, formationName, System.StringComparison.OrdinalIgnoreCase))
-                    ?? mission.Formations.FirstOrDefault();
+                var formation = mission.Formations.FirstOrDefault(f => string.Equals(f.Name, formationName, System.StringComparison.OrdinalIgnoreCase));
+                // A name FTBL does not have (LUT3 "line", MED1 "nuke") leaves the slots LoadWorld 0x10073889 set through
+                // 0x1002a180 before the table was read. The library is loaded anew for every mission, so they are zero:
+                // the whole team stands on its start point and the followers face north.
                 if (!mission.TryGetTeamStart(team.Key, out var start))
                 {
                     notes.Add($"team {team.Key}: no start point");
@@ -1084,6 +1086,7 @@ namespace MW2
                         // 2 -> 100; other values (4 in two GPS) leave the field at its zero start.
                         ai.PilotSkill = Mathf.Clamp(unit.PilotSkill == 0 ? 1 : unit.PilotSkill, 1, 6);
                         ai.FleePercent = unit.PilotTemper == 2 ? 100 : unit.PilotTemper == 0 || unit.PilotTemper == 1 ? 33 : 0;
+                        ai.OneAttackerPerTarget = unit.PilotTemper == 0 || unit.PilotTemper == 1;
                         // 0x10007f35: +0x186 = parameter 0 (0 -> 1), then + 1 after the style is applied.
                         ai.FireChance = (unit.AiFireChance == 0 ? 1 : unit.AiFireChance) + 1;
                         ai.PilotVoiceId = unit.PilotVoice;

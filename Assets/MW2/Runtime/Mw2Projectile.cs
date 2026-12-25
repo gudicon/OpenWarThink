@@ -312,6 +312,8 @@ namespace MW2
                 if ((_def.Flags & 0x80) != 0) MarkNarc(unit);
                 unit.ApplyDamage(_def.Damage, point, point - _velocity.normalized * 10f, _owner, part);
                 if (_def.HeatToTarget != 0f) unit.AddHeat(_def.HeatToTarget);
+                // 0x1000b392 at the end of the hit: whatever the damage did, the player is this unit's attacker now.
+                if (_owner != null && _owner.IsPlayer) _owner.Attacking = unit;
             }
             else if (structure != null) structure.ApplyDamage(_def.Damage, _owner, point);
             // 0x10011d40 -> 0x10011ea8: impact effect +0x14 with the hit flags (0x100 unit, 0x4000 the player, 0x200

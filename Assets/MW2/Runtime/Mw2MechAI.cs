@@ -27,6 +27,8 @@ namespace MW2
         public int NearRange = 250;
         public int FarRange = 250;
         public int DetectRange = 250;
+        /// <summary>Pilot +0x1a8 (AI_InitTemper 0x100081c1): set for tempers 0 and 1, clear for 2 and any other value.</summary>
+        public bool OneAttackerPerTarget = true;
 
         [Header("Read-only")]
         public string Status;

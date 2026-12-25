@@ -16,7 +16,8 @@ namespace MW2
     ///   0x10005050: the target within 90 degrees of the torso; the ray along the torso for the flat distance hits
     ///   nothing or the target). Then the fire byte +0x25 (selected weapon) or +0x27 (group) is set, and with a lock-on
     ///   weapon Ai_LockOnPlayer 0x10005c42.
-    /// - torso pan control +4 = trunc(4096 * clamp(x / 11520, +-1/64)) with x = bearing - twist (lead: the lead bearing),
+    /// - torso pan control +4 = trunc(4096 * clamp(x / 11520, +-1/64)) with x = the bearing itself (lead: the lead bearing),
+    ///   not its difference with the twist (push [ebp+0xc] at 0x100057fe / 0x100055cd), so the torso stops at 0.36 of it,
     ///   tilt control +0 = -trunc(4096 * clamp(+0xd8 / 3840, +-1/64)) (FUN_1000a35d / FUN_1000a38b -> FUN_1000b97f; the
     ///   added term is the RandomInt result, 0 whenever it fires).
     /// FUN_10005864: from the selected weapon, up to the weapon count: in range (FUN_10005309: minimum <= flat distance
@@ -59,6 +60,11 @@ namespace MW2
             return flatUnits <= max ? 1 : 0;
         }
 
+        /// <summary>Test log only: fire checks made, then those stopped by the bearing window, the pitch window, the random
+        /// draws, the weapon choice and the aim ray, and the shots allowed. Nothing in the game reads it.</summary>
+        internal readonly int[] FireTally = new int[7];
+        internal string AimBlocker = "";   // test log only: what the last blocked aim ray hit
+
         /// <summary>FUN_10005370 0x10005370: returns whether a fire byte was set.</summary>
         bool FireDecision(float bearing)
         {
@@ -70,13 +76,11 @@ namespace MW2
             float flatUnits = _flat, elevation = -_targetPitch;
             var style = AiTables.Styles[Mathf.Clamp(PilotStyleId, 0, AiTables.Styles.Length - 1)];
             bool lead = style.LeadTarget != 0;
-            float panInput = bearing - twistNow;
             float window = 10f;
             float fireElevation = elevation;
             if (lead && hasTarget)
             {
                 bearing = LeadBearing(bearing, ref fireElevation);
-                panInput = bearing - twistNow;
                 window = 1f;
             }
             float relative = bearing - twistNow;
@@ -89,6 +93,10 @@ namespace MW2
                 bool pitchAllowed = AiFireGeometry.FirePitchAllowed(_controller != null ? _controller.BodyPitch : 0f,
                     -weaponPitch, -fireElevation);
                 var targetUnit = hasTarget && _pilotTarget.Kind == AiTarget.TargetKind.Unit ? _pilotTarget.Unit : null;
+                FireTally[0]++;
+                if (!(relative < window && relative > -window)) FireTally[1]++;
+                else if (!pitchAllowed) FireTally[2]++;
+                else if (r != 0) FireTally[3]++;
                 if (hasTarget && relative < window && relative > -window && pitchAllowed &&
                     (targetUnit != null && targetUnit.IsPlayer || Random.Range(0, 3) == 0))
                 {
@@ -99,11 +107,13 @@ namespace MW2
                     if (r == 0)
                     {
                         var choice = style.GroupFire == 0 ? SingleFire(flatUnits, style, out lockShot) : GroupFire(flatUnits, style, out lockShot);
-                        if (choice != null && AimRayClear(twist, flatUnits))
+                        if (choice == null) FireTally[4]++;
+                        else if (!AimRayClear(twist, flatUnits)) FireTally[5]++;
+                        else
                         {
+                            FireTally[6]++;
                             foreach (int i in choice) _combat.FireWeapon(i);
                             fired = true;
-                            if (targetUnit != null) _combat.Attacking = targetUnit;
                         }
                     }
                 }
@@ -115,7 +125,7 @@ namespace MW2
                 Mw2Audio.Instance.Play(0x5c, _pilotTarget.Unit.transform.position, true);
             if (twist != null)
             {
-                twist.Target = (int)(4096f * Mathf.Clamp(panInput * (1f / 11520f), -0.015625f, 0.015625f));
+                twist.Target = (int)(4096f * Mathf.Clamp(bearing * (1f / 11520f), -0.015625f, 0.015625f));
                 // AI_FireLead 100055fe still passes unmodified GP +0xd8 to AI_TiltControl.
                 twist.PitchTarget = -(int)(4096f * Mathf.Clamp(-_targetPitch * (1f / 3840f), -0.015625f, 0.015625f));
             }
@@ -191,6 +201,7 @@ namespace MW2
             AimRay(twist, out var origin, out var aim);
             float length = flatUnits * PolyModel.UnitsToMeters;
             if (!_combat.FirstHit(origin, aim, length, out var hit)) return true;
+            AimBlocker = hit.collider.name + "<" + hit.collider.transform.root.name;
             if (_sceneTarget == null) return false;
             if (_sceneTarget.Kind == AiTarget.TargetKind.Unit) return hit.collider.GetComponentInParent<Mw2MechCombat>() == _sceneTarget.Unit;
             return _sceneTarget.Kind == AiTarget.TargetKind.Structure && hit.collider.GetComponentInParent<Mw2Destructible>() == _sceneTarget.Structure;

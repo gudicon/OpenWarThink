@@ -94,6 +94,8 @@ namespace MW2
             to = ToWorld(ex, y, ez);
         }
 
+        internal string LastProbe = "";   // test log only: the first obstacle the look-ahead segments found
+
         bool AvoidHit(Vector3 from, Vector3 to, out Mw2ShotHit hit)
         {
             hit = default;
@@ -138,8 +140,10 @@ namespace MW2
             for (i = 0; i < 4; i++)
             {
                 AvoidSegment(_avoidSide, i, _lookAhead * 5000f, false, out var from, out var to);
+                if (i == 0) LastProbe = "";
                 if (AvoidHit(from, to, out var hit))
                 {
+                    if (LastProbe == "") LastProbe = i + ":" + hit.collider.name + (Ignorable(hit) ? "(passable)" : "");
                     if (Ignorable(hit)) break;
                     if (_avoidSide == 0)
                     {

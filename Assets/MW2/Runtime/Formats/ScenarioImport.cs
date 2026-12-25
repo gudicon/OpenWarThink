@@ -45,7 +45,7 @@ namespace MW2.Formats
 
                 if (!m.TryGetTeamStart(team.Key, out var start)) notes.Add($"team {team.Key}: no start point; its units are at the map's origin");
                 string formationName = team.Key < m.InitialFormationNames.Length ? m.InitialFormationNames[team.Key] : null;
-                var formation = m.Formations.FirstOrDefault(f => string.Equals(f.Name, formationName, StringComparison.OrdinalIgnoreCase)) ?? m.Formations.FirstOrDefault();
+                var formation = m.Formations.FirstOrDefault(f => string.Equals(f.Name, formationName, StringComparison.OrdinalIgnoreCase));   // none: zero slots, as in the mission
                 double h = start.Heading * Math.PI / 180.0;
                 float cos = (float)Math.Cos(h), sin = (float)Math.Sin(h);
                 for (int slot = 0; slot < members.Count; slot++)
