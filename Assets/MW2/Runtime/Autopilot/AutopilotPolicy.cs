@@ -54,6 +54,23 @@ namespace MW2.Autopilot
         public static float TargetScore(float distance, bool visible, bool objective, bool current) =>
             (visible ? 300f : 0f) + (objective ? 200f : 0f) + (current ? 80f : 0f) - distance * 0.1f;
 
+        /// <summary>Turn control (-1..1) that keeps a target within the torso's reach while the chassis circles it: past
+        /// <paramref name="limit"/> - 20 degrees off the heading the chassis turns towards it, else the steering is kept.</summary>
+        public static float KeepInArc(float turn, float targetOffHeading, float limit)
+        {
+            float edge = Math.Max(30f, limit - 20f);
+            return Math.Abs(targetOffHeading) > edge ? Math.Sign(targetOffHeading) * 0.8f : turn;
+        }
+
+        /// <summary>Moves a goal into the circle (centre, radius * 0.85) of the mission area; true when it was outside.</summary>
+        public static bool KeepInside(ref float x, ref float z, float centreX, float centreZ, float radius)
+        {
+            double dx = x - centreX, dz = z - centreZ, d = Math.Sqrt(dx * dx + dz * dz), reach = radius * 0.85;
+            if (radius <= 0f || d <= reach) return false;
+            x = (float)(centreX + dx / d * reach); z = (float)(centreZ + dz / d * reach);
+            return true;
+        }
+
         // Constant-velocity interception from observed positions, never the target's internal AI/physics state.
         public static float InterceptSeconds(float rx, float ry, float rz, float vx, float vy, float vz, float speed, float maxSeconds = 1.5f)
         {

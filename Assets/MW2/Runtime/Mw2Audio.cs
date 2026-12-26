@@ -269,6 +269,7 @@ namespace MW2
         {
             if (_paused) return;
             UpdateMusic();
+            UpdatePositioned();
             ReleaseFinishedSounds();
             if (_radioActive && _pendingSecond != 0 && _voice != null && !_voice.isPlaying)
             {
@@ -595,7 +596,7 @@ namespace MW2
         void ReleaseFinishedSounds()
         {
             for (int i = 0; i < _channels.Count; i++)
-                if (i != _voiceChannel && _channelSources[i] != null && !_channelSources[i].isPlaying)
+                if (i != _voiceChannel && _channelSources[i] != null && !_channelSources[i].isPlaying && !(_positioned[i] && _starts[i] >= 0f))
                 {
                     Destroy(_channelSources[i].gameObject);
                     _channelSources[i] = null;
@@ -603,8 +604,38 @@ namespace MW2
                 }
         }
 
+        /// <summary><see cref="PositionedSound.Pan"/> as Unity's -1..1.</summary>
+        public static float Pan(float right) => (PositionedSound.Pan(right) - 64) / 63f;
+
+        /// <summary>Sine of the angle between the view and a world direction, positive to the right.</summary>
+        public static float RightOf(Camera camera, Vector3 direction)
+        {
+            direction.y = 0;
+            var right = Vector3.Cross(Vector3.up, camera.transform.forward);
+            return direction.sqrMagnitude < 1e-8f || right.sqrMagnitude < 1e-8f ? 0f : Vector3.Dot(direction.normalized, right.normalized);
+        }
+
+        // A positioned sound keeps the bearing it had when it was made (channel +0x3e8); its pan follows the camera's heading.
+        readonly Vector3[] _bearings = new Vector3[8];
+        readonly bool[] _positioned = new bool[8];
+        readonly float[] _starts = new float[8];     // channel +0x3a8: the time the sound arrives, or -1 once it plays
+
+        void UpdatePositioned()
+        {
+            var cam = Camera.main;
+            for (int i = 0; i < _channels.Count; i++)
+            {
+                var source = _channelSources[i];
+                if (!_positioned[i] || source == null || i == _voiceChannel) continue;
+                if (cam != null) source.panStereo = Pan(RightOf(cam, _bearings[i]));
+                if (_starts[i] < 0f || Time.time < _starts[i]) continue;
+                _starts[i] = -1f;
+                source.Play();
+            }
+        }
+
         /// <summary>
-        /// 0x10007134 (local) / 0x100071c8 (positioned), with basic Unity spatialization. <paramref name="volume"/> is the
+        /// 0x10007134 (local) / 0x100071c8 -> Sound_PlayPositioned 0x10007081 (positioned). <paramref name="volume"/> is the
         /// Miles volume of the call (100 plays at full volume here); <paramref name="half"/> is the positioned call's flag
         /// that halves the volume (FUN_10007081).
         /// </summary>
@@ -613,6 +644,12 @@ namespace MW2
             // FUN_10007081 (0x10007081): CLIM cutoff is checked before allocating a positioned sample.
             if (!local && ClimateSoundRange > 0 && Camera.main != null &&
                 Vector3.Distance(position, Camera.main.transform.position) >= ClimateSoundRange) return;
+            var listener = Camera.main;
+            var bearing = !local && listener != null ? position - listener.transform.position : Vector3.zero;
+            float distance = bearing.magnitude;
+            int level = local ? 100 : PositionedSound.DistanceVolume(distance);
+            if (level <= 0) return;
+            if (half) level >>= 1;
             var clip = Clip(id);
             if (clip == null) return;
             float pitch = Pitch(clip);
@@ -635,13 +672,18 @@ namespace MW2
             source.clip = clip;
             source.pitch = pitch;
             // Sound_Start 0x10006687 scales the call's volume by DAT_1008b89c (sound effects).
-            source.volume = Mathf.Clamp01(volume / 100f) * (half ? 0.5f : 1f) * Mw2Options.EffectsGain;
-            source.spatialBlend = local ? 0f : 1f;
-            source.rolloffMode = AudioRolloffMode.Linear;
-            source.minDistance = 5f;
-            source.maxDistance = ClimateSoundRange > 0 ? Mathf.Min(750f, ClimateSoundRange) : 750f;
+            source.volume = Mathf.Clamp01(volume / 100f) * (level / 100f) * Mw2Options.EffectsGain;
+            source.spatialBlend = 0f;
+            source.playOnAwake = false;
             _channelSources[channel] = source;
-            source.Play();
+            _positioned[channel] = !local;
+            _bearings[channel] = bearing;
+            _starts[channel] = -1f;
+            if (!local && listener != null) source.panStereo = Pan(RightOf(listener, bearing));
+            // 0x10006687: a delay of no more than one frame is dropped.
+            float delay = local ? 0f : distance * PositionedSound.SecondsPerMetre;
+            if (delay > Time.deltaTime) _starts[channel] = Time.time + delay;
+            else source.Play();
         }
 
         /// <summary>
@@ -669,6 +711,7 @@ namespace MW2
             source.volume = Mathf.Clamp01(volume / 65536f);
             source.spatialBlend = 0f;
             _channelSources[channel] = source;
+            _positioned[channel] = false;
             source.Play();
         }
 
@@ -683,12 +726,24 @@ namespace MW2
             var source = owner.gameObject.AddComponent<AudioSource>();
             source.clip = clip;
             source.loop = true;
-            source.spatialBlend = 1f;
-            source.rolloffMode = AudioRolloffMode.Linear;
-            source.minDistance = 5f;
-            source.maxDistance = ClimateSoundRange > 0 ? Mathf.Min(750f, ClimateSoundRange) : 750f;
+            source.spatialBlend = 0f;
+            PlaceLoop(source, owner.position, false);
             source.Play();
             return source;
+        }
+
+        /// <summary>Volume and pan of a kept loop, as Sound_PlayPositioned 0x10007081 would give the request of this frame.
+        /// The original starts a new sample per request with its travel time; the loop has none.</summary>
+        public void PlaceLoop(AudioSource source, Vector3 position, bool half)
+        {
+            var cam = Camera.main;
+            if (source == null || cam == null) return;
+            var bearing = position - cam.transform.position;
+            float distance = bearing.magnitude;
+            int level = ClimateSoundRange > 0 && distance >= ClimateSoundRange ? 0 : PositionedSound.DistanceVolume(distance);
+            if (half) level >>= 1;
+            source.volume = level / 100f * Mw2Options.EffectsGain;
+            source.panStereo = Pan(RightOf(cam, bearing));
         }
     }
 }

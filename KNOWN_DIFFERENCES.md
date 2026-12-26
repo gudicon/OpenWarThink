@@ -1,0 +1,54 @@
+# Known differences from the original
+
+Please look here before you report a bug. The first list is behaviour that looks wrong but is the same in the original
+game; the second is what the port does differently. Anything else that differs from the original is a bug:
+[report it](https://github.com/gudicon/OpenWarThink/issues/new?template=bug_report.yml).
+
+## Looks wrong, but is original
+
+Checked in the original program's code or data; items marked * were also seen in the running original.
+
+- **Some units sleep until you come close, or never wake.** Mission orders say when each unit powers up. *
+- **LUT3: the artillery stays silent.** Its formation name in the mission data does not exist in the game's tables.
+- **Some turrets never hit anything.** They turn their torso only part of the way to a target far off their heading. *
+- **An SRM carrier or another short-range unit holds its fire** until you are inside its weapon's range (270 m for SRMs).
+- **A mech that lost a leg lies down and stops firing** when its body is tilted too far.
+- **BET2: the governor's car is destroyed within about 80–100 seconds** if you do not help it. *
+- **SIG4: the DropShip can get stuck** and never reach its landing point. *
+- **Distant terrain appears out of nowhere.** Each mission has its own view distance, 400 to 6400 m, usually 800 m. *
+- **Distant explosions are loud but late.** Sound fades slowly and travels at about 1 km in 3 seconds.
+- **GRA2: a Jenner falls from a mountain at the start and survives.** Nothing takes damage until the first unit has
+  powered up. *
+
+## Different in the port
+
+**Graphics**
+- The original draws without a depth buffer; the port uses one, so shadows, marks and sprites can overlap differently.
+- Rain, point lights and the light of explosions are computed per pixel, not per polygon corner.
+- Projectiles, debris and effects are not cut off at the mission's view distance.
+
+**Sound**
+- Stereo panning is an approximation of the original sound library's curve.
+- The background hum uses Windows MIDI, so it is missing on macOS.
+- How long radio texts stay on screen is approximate.
+
+**Combat and AI**
+- Lines of sight and shots are tested by Unity's physics; hits on the scenery can differ in rare cases.
+- Units are updated in Unity's order, so a battle does not repeat shot for shot.
+- In our test runs damage did not depend on the frame rate in any steady way, but a small effect is not ruled out.
+
+**Shell**
+- Movie Playback, Video Options and the Windows help are not available (their menu items are grey).
+- Cockpit Controls opens the port's own key binding screen.
+- Saved games, custom mechs and settings are written to your user folder, never to the game folder.
+
+**Network**
+- MercNet uses its own protocol and cannot connect to the original game; there is no IPX, modem or ActiveNet support.
+- Custom mechs, team emblems, `/kick` and `/ping` are not supported in MercNet.
+
+## Still open
+
+- **GRA5** may not end after all enemies are destroyed and the cache is inspected. We do not know whether the original
+  behaves the same way. If you have played it in the original, please tell us.
+- **SIG3** uses the same DropShip route as SIG4 and may have the same problem; not yet compared with the original.
+- Night and infrared colours late in IVA3 and IVA5 still need a comparison with the original.

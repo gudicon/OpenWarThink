@@ -84,14 +84,14 @@ namespace MW2.Formats
     {
         public readonly int AttackRange;    // +0x1fe, model units: maneuver 0 closes in to this distance
         public readonly int GroupFire;      // +0x192: 0 picks one weapon at a time (0x10005864), else fires groups (0x10005a23)
-        public readonly int HeatLimit;      // +0x1b0: no shot that would take the heat to this level
+        public readonly int HeatLimit;      // +0x1b0 = trunc(record +0xc / 100 * 65) (0x100082c5): no shot that would take the heat to this level
         public readonly int TauntPercent;   // +0x1b4
         public readonly int AimLow;         // +0x1bc: aims at the target's legs (0x10067128)
         public readonly int LeadTarget;     // +0x1c0: leads moving targets (0x100053af instead of 0x10005633)
 
         public PilotStyle(int range, int group, int heat, int taunt, int low, int lead)
         {
-            AttackRange = range; GroupFire = group; HeatLimit = heat; TauntPercent = taunt; AimLow = low; LeadTarget = lead;
+            AttackRange = range; GroupFire = group; HeatLimit = (int)(heat / 100.0 * 65.0); TauntPercent = taunt; AimLow = low; LeadTarget = lead;
         }
     }
 
@@ -150,6 +150,13 @@ namespace MW2.Formats
             (11, new[] { 3, 1 }),
         };
         public const int FirstManeuvers = 12 - 7;
+
+        /// <summary>
+        /// The maneuver that starts an attack, 0x10062c2e: RandomInt(header +0 - header +2) of the first entries, which is
+        /// <paramref name="firstCount"/> here. Mechs draw 0..4, never the ram (6): only an armed-out pilot of skill 1 rams.
+        /// </summary>
+        public static int FirstManeuver((int id, int[] next)[] table, int firstCount, Func<int, int> randomInt) =>
+            table[randomInt(firstCount)].id;
 
         /// <summary>
         /// Aircraft (GP types 2 and 8) maneuver chain: table header 0x100a0470 + type * 8 -> 0x1009fff8 (4 entries, drawn first

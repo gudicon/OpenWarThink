@@ -170,6 +170,7 @@ namespace MW2
             if (TryGetComponent<Mw2LodGroup>(out var lods)) lods.ShowAgain();
             else foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = true;
             if (TryGetComponent<Mw2MechController>(out var controller)) controller.NetResetMovement(_netJumpMp);
+            if (IsPlayer) DamageLive = false; // FUN_10051da0: until the next power-up on this machine.
             StartUp(); // Mech_InitMovement100380d0 sets state0; regeneration must take the normal startup delay.
         }
     }

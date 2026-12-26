@@ -168,6 +168,7 @@ namespace MW2
                     _toneState = 2;
                     // State 1 -> 2: running (game piece flag 0x2000 set again).
                     PoweringUp = false;
+                    if (GamepieceType != 3) DamageLive = true;
                     if (!ShutDown && !PoweredDown) SetMobile(true);
                 }
             }

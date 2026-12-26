@@ -39,6 +39,12 @@ namespace MW2.Formats
             return true;
         }
 
+        /// <summary>0x1003907e..0x10039133: a hit whose normal y is above 0.7071 (DAT_10087f74), with the corrected feet within
+        /// -10000..1000 units (DAT_10087f7c / DAT_10087f78) of World_GroundHeight, is a landing: no bump and no damage, the feet go
+        /// to the ground; the horizontal position and the velocity stay those of the response.</summary>
+        public static bool Lands(float normalY, float feetAboveGround) =>
+            normalY > 0.7071f && feetAboveGround < 1000f && feetAboveGround > -10000f;
+
         /// <summary>The response to a hit at clipped length <paramref name="clipped"/> with normal <paramref name="normal"/>.</summary>
         public static void Respond(Segment s, float clipped, AiLeadPoint.Vector normal, AiLeadPoint.Vector saved,
             out AiLeadPoint.Vector position, out AiLeadPoint.Vector velocity)

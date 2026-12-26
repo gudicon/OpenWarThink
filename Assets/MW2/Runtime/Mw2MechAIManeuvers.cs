@@ -80,6 +80,7 @@ namespace MW2
 
         float AttackRangeMeters => AttackRangeUnits * PolyModel.UnitsToMeters;
 
+        /// <summary>The maneuver table of a class and how many of its first entries may start an attack.</summary>
         static (int id, int[] next)[] TableFor(int gpType, out int first)
         {
             if (gpType == 1) { first = AiTables.FirstManeuvers; return AiTables.MechManeuvers; }
@@ -423,7 +424,7 @@ namespace MW2
                     }
                 }
                 if (_prevManeuver == -1)
-                    c = table[Random.Range(0, Mathf.Max(1, table.Length - first))].id;
+                    c = AiTables.FirstManeuver(table, first, n => Random.Range(0, n));
                 else
                 {
                     int row = System.Array.FindIndex(table, r => r.id == _prevManeuver);

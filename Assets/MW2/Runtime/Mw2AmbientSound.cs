@@ -6,11 +6,13 @@ namespace MW2
     /// <summary>
     /// Looping sound of a scene node: TSK class 4 (0x1000e68f, update 0x100072d8). After its first update the task
     /// plays its SNDS sample in a loop on one of the eight channels 8..15 while the camera is within the range
-    /// (task value * 100 units); farther away, or with no free channel, it stops (0x1000759c). The volume follows the
-    /// distance, 100 - d * 100 / 250000 units (0x10007648), at a quarter of the Miles volume (>> 2), panned by bearing.
+    /// (task value * 100 units); farther away, or with no free channel, it stops (0x1000759c). The volume is
+    /// PositionedSound.DistanceVolume of the distance in model units (silent from 500 m), at a quarter of the Miles volume (>> 2).
+    /// The pan is taken from the vector camera - node, not node - camera as for the other sounds, so the original plays
+    /// these loops from the opposite side; kept.
     /// The update stops the sound once the task's node object is gone (0x1000e68f: node pointer or its first field 0);
     /// a destroyed unit swaps its model (Mech_Destroy 0x10035ef6 -> Lod_SetForGamepiece), so its rotor falls silent.
-    /// Approximations: Unity's 3D panning stands in for the Miles pan (0x100071e9); the node is taken as gone when the
+    /// Approximation: the node is taken as gone when the
     /// unit it belongs to is destroyed or the node is inactive.
     /// </summary>
     public class Mw2AmbientSound : MonoBehaviour
@@ -35,7 +37,8 @@ namespace MW2
             var cam = Camera.main;
             if (cam == null || Mw2Audio.Instance == null) return;
             float units = Vector3.Distance(cam.transform.position, transform.position) / PolyModel.UnitsToMeters;
-            if (units > RangeUnits || units > 250000f) { Stop(); return; }
+            int volume = PositionedSound.DistanceVolume(units);
+            if (units > RangeUnits || volume < 1) { Stop(); return; }
             if (_source == null)
             {
                 if (s_playing >= Channels) return;
@@ -44,14 +47,12 @@ namespace MW2
                 _source = gameObject.AddComponent<AudioSource>();
                 _source.clip = clip;
                 _source.loop = true;
-                _source.spatialBlend = 1f;
-                _source.rolloffMode = AudioRolloffMode.Linear;
-                _source.minDistance = 0.01f;
-                _source.maxDistance = 250000f * PolyModel.UnitsToMeters;
-                _source.volume = 0.25f;
+                _source.spatialBlend = 0f;
                 _source.Play();
                 s_playing++;
             }
+            _source.volume = volume / 100f * 0.25f * Mw2Options.EffectsGain;
+            _source.panStereo = Mw2Audio.Pan(Mw2Audio.RightOf(cam, cam.transform.position - transform.position));
         }
 
         void Stop()

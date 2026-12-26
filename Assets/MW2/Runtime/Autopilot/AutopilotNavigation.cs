@@ -48,10 +48,14 @@ namespace MW2.Autopilot
         public void Drive(Mw2MechController controller, Mw2MechCombat combat, Vector3 destination,
                           float radius, float now, ref PilotControls c)
         {
+            bool routed = false;
             if (UseMapRoute)
             {
                 var goal = destination;
-                destination = MapWaypoint(controller, destination, now);
+                var waypoint = MapWaypoint(controller, destination, now);
+                // No route from here (the start touches a wall or a slope): steer straight with the obstacle scanner, not stand still.
+                routed = _mapPath.Count > 0;
+                if (routed) destination = waypoint;
                 if (FlatDistance(destination, goal) > 1f) radius = Mathf.Min(radius, 8f);
             }
             var p = controller.transform.position;
@@ -77,7 +81,7 @@ namespace MW2.Autopilot
                 return;
             }
             float turn = c.turn * 1024f, throttle = c.throttle / 64f;
-            if (!UseMapRoute && move && controller.AiAvoid(bearing, ref turn, ref throttle))
+            if (!routed && move && controller.AiAvoid(bearing, ref turn, ref throttle))
             { c.turn = Mathf.Clamp(turn / 1024f, -1, 1); c.throttle = Mathf.Clamp01(throttle * 64f); }
         }
 

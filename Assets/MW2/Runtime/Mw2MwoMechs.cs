@@ -1002,7 +1002,7 @@ namespace MW2
             _speed += (distance / dt - _speed) * k;
             _turn += (turn / dt - _turn) * k;
             _idle += dt;
-            if (_controller != null && _controller.Airborne) return;
+            if (_controller != null && _controller.LegsOffGround) return;
 
             _reverse = false;
             clips.TryGetValue("run_fwd", out _run);
@@ -1032,7 +1032,7 @@ namespace MW2
             _blend.Clear();
             if (_walk == null) clips.TryGetValue("walk_fwd", out _walk);
             clips.TryGetValue("stand", out var stand);
-            if (_controller != null && _controller.Airborne)
+            if (_controller != null && _controller.LegsOffGround)
             {
                 var air = clips.TryGetValue("flight_idle", out var flight) ? flight : stand;
                 if (air != null) _blend.Add((air, Mathf.Repeat(_idle / Mathf.Max(0.1f, air.Seconds), 1f), 1f));

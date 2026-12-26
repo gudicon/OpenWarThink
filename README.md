@@ -64,6 +64,9 @@ Still open or approximate:
   in the code;
 - the network transport is a modern adaptation, not the original `ANET2.DLL` protocol stack.
 
+[Known differences](KNOWN_DIFFERENCES.md) lists what the port does differently, and what looks wrong
+but is the same in the original.
+
 Bug reports with the mission name and steps to reproduce are welcome, as are comparisons with
 the original game.
 

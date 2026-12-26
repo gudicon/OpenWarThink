@@ -1381,8 +1381,8 @@ namespace MW2.Autopilot
                 order.ConditionA = order.ConditionB = Array.Empty<int>(); order.TimeLimit = -1;
                 var team = new TeamOrders { Team = 0 }; team.Orders.Add(order); director.Teams.Add(team);
                 typeof(Mw2MissionDirector).GetField("_units", fields).SetValue(director, Array.Empty<Mw2MechCombat>());
-                // Unity's discovery order is unspecified. Reverse it to prove the source indices select the prefix.
-                typeof(Mw2MissionDirector).GetField("_structures", fields).SetValue(director, targets.Reverse().ToArray());
+                // Start puts the structures in source order (checked on the real scene above); this list is in that order.
+                typeof(Mw2MissionDirector).GetField("_structures", fields).SetValue(director, targets);
                 targets[40].Destroyed = true;
                 typeof(Mw2MissionDirector).GetMethod("Update", fields).Invoke(director, null);
                 Check(director.StateOf(0, 0) == Mw2MissionDirector.State.Active && director.MissionResult == Mw2MissionDirector.Result.Running,

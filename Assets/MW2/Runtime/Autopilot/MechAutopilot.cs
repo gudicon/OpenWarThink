@@ -280,6 +280,21 @@ namespace MW2.Autopilot
             return at >= 0;
         }
 
+        /// <summary>Keeps a combat goal inside the mission area: the player hears "Leaving Mission Area" at the border and turns
+        /// back, or the mission fails (order type 0x2000: the leader outside the nav circle).</summary>
+        void StayInArea(ref Vector3 goal)
+        {
+            var team = Director.Teams.Find(t => t.Team == 0);
+            for (int i = 0; team != null && i < team.Orders.Count; i++)
+            {
+                var order = team.Orders[i];
+                if ((order.Mask & MissionOrder.LeaveArea) == 0) continue;
+                foreach (var nav in Director.Navs)
+                    if (string.Equals(nav.File, order.Target, StringComparison.OrdinalIgnoreCase))
+                        AutopilotPolicy.KeepInside(ref goal.x, ref goal.z, nav.Position.x, nav.Position.z, nav.Radius);
+            }
+        }
+
         internal bool ApplyHoldNav(ref PilotControls controls)
         {
             if (!FindHoldNav(out var nav)) return false;
@@ -433,6 +448,8 @@ namespace MW2.Autopilot
                 State = PilotState.CompleteObjective;
                 Reason = "Inspect selected target before firing";
             }
+            if (controls.fire && Sensors.ProtectedInLine(Combat, Director, Objectives)) controls.fire = false;
+            if (!followNav) StayInArea(ref goal);
             if (!HoldingNav && (Sensors.HasTarget || Objectives.HasDestination)) Navigation.Drive(Controller, Combat, goal, radius, _now, ref controls);
             if (Sensors.HasTarget && State == PilotState.Engage)
             {
@@ -440,6 +457,12 @@ namespace MW2.Autopilot
                     controls.throttle = 1f;
                 else if (!AutopilotPolicy.MobileTactic(Tactic) && Sensors.Distance < _combat.PreferredRange * 1.4f)
                     controls.throttle = Mathf.Min(controls.throttle, 0.55f);
+            }
+            if (Sensors.HasTarget && !followNav && State == PilotState.Engage && Sensors.Clear && _twist != null && !Navigation.Recovering)
+            {
+                var toward = Sensors.Point - Combat.Origin;
+                float off = Mathf.DeltaAngle(Controller.HeadingDeg, Mathf.Atan2(toward.x, toward.z) * Mathf.Rad2Deg);
+                controls.turn = AutopilotPolicy.KeepInArc(controls.turn, off, _twist.Limit);
             }
             // Shoot a static mandatory structure from within the selected
             // weapon's range instead of walking toward its distant bounds centre.

@@ -104,6 +104,7 @@ namespace MW2.Autopilot
             t.Event("death", unit.DisplayName + ";source=" + (source != null ? source.DisplayName : "unknown") + ";heat=" + unit.Heat.ToString(CultureInfo.InvariantCulture));
             if (!unit.IsPlayer) t._deaths[unit] = true;
         }
+        readonly Dictionary<Mw2Destructible, float> _strengths = new Dictionary<Mw2Destructible, float>();
         public static void Shot(Mw2MechCombat owner, Mw2MechCombat.MountedWeapon weapon)
         {
             var t = s_current;
@@ -159,6 +160,15 @@ namespace MW2.Autopilot
                 if (!_objectiveStates.TryGetValue(i, out string old) || old != state)
                 { _objectiveStates[i] = state; Event("objective", i + ": " + team.Orders[i].Text + " -> " + state); }
             }
+            foreach (var gt in Mw2Destructible.All)
+            {
+                if (gt == null) continue;
+                float left = gt.Destroyed ? 0f : gt.Strength;
+                if (_strengths.TryGetValue(gt, out float before) && before != left)
+                    Event("structure_damage", gt.DisplayName + ";file=" + gt.File + ";index=" + gt.Index + ";from=" +
+                        before.ToString("0", CultureInfo.InvariantCulture) + ";to=" + left.ToString("0", CultureInfo.InvariantCulture));
+                _strengths[gt] = left;
+            }
             foreach (var unit in Mw2MechCombat.All)
             {
                 if (unit == null || unit.IsPlayer) continue;
@@ -168,8 +178,8 @@ namespace MW2.Autopilot
                 if (unit.TryGetComponent<Mw2MechController>(out var c))
                 {
                     bool old = _airborne.TryGetValue(unit, out bool a) && a;
-                    if (old != c.Airborne) Event(c.Airborne ? "airborne" : "landed", unit.DisplayName);
-                    _airborne[unit] = c.Airborne;
+                    if (old != c.LegsOffGround) Event(c.LegsOffGround ? "airborne" : "landed", unit.DisplayName);
+                    _airborne[unit] = c.LegsOffGround;
                 }
             }
             if (_director.MissionTime >= _nextPosition)

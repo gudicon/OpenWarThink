@@ -166,14 +166,8 @@ namespace MW2
                     list.Add(AiTarget.ForUnit(u));
             foreach (var s in StructuresFor(o)) list.Add(AiTarget.ForStructure(s));
             // Objective_AddTarget1004045b appends only while count <0x28.
-            // Preserve the existing nonoverflow adapter; LUT4's actual overflow
-            // consists solely of GTs, whose Index is their source load order.
-            if (list.Count > 40)
-                return list.OrderBy(t => t.Kind == AiTarget.TargetKind.Nav ? 0 : t.Kind == AiTarget.TargetKind.Unit ? 1 : 2)
-                    .ThenBy(t => t.Kind == AiTarget.TargetKind.Unit ? t.Unit.GamepieceIndex :
-                                 t.Kind == AiTarget.TargetKind.Structure ? t.Structure.Index : 0)
-                    .Take(40).ToList();
-            return list;
+            // The lists above are in source load order already.
+            return list.Count > 40 ? list.Take(40).ToList() : list;
         }
 
         // Order bits seen in the player's tables (beyond those in MissionOrder): mission failure trigger.
@@ -195,6 +189,7 @@ namespace MW2
 
         void Awake()
         {
+            Mw2MechCombat.DamageLive = false;
             _conditionState = (team, order) => SourceState(StateOf(team, order));
             // Frame rate capped at 60 (vsync off so the cap applies).
             QualitySettings.vSyncCount = 0;
@@ -204,8 +199,10 @@ namespace MW2
         void Start()
         {
             if (Player != null) _leaders[PlayerTeam] = Player;
-            _structures = FindObjectsByType<Mw2Destructible>(FindObjectsSortMode.None);
-            _units = FindObjectsByType<Mw2MechCombat>(FindObjectsSortMode.None);
+            // Objective_AddTarget 0x1004045b binds targets as World_LoadChunks loads them, and 0x1000c4c4 hands out the
+            // first one not done yet, so both lists keep the source load order (FindObjectsByType gives none).
+            _structures = FindObjectsByType<Mw2Destructible>(FindObjectsSortMode.None).OrderBy(s => s.Index).ToArray();
+            _units = FindObjectsByType<Mw2MechCombat>(FindObjectsSortMode.None).OrderBy(u => u.GamepieceIndex).ToArray();
             // FirstShots 0x10010c60 zeroes the statistics, SimMain 0x100465ae sets the outcome to 1 and
             // AfterWorldLoader 0x100739f9 counts every gamepiece and structure by side.
             Stats = new CombatCareer();

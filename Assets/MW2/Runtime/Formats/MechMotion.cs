@@ -58,6 +58,8 @@ namespace MW2.Formats
         /// <summary>_DAT_10099fe8: divisor of the climb damping, PLNT +0x20 when above zero (0x10070e92), else 100000.
         /// The climb speed tends to JumpClimbDrag / 3620 units per tick whatever the thrust.</summary>
         public float JumpClimbDrag = 100000f;
+        /// <summary>_DAT_10099fec: the slope term of <see cref="SlopeSpeed"/> is ignored up to it, PLNT +0x2c / 65536 when above zero.</summary>
+        public float SlopeThreshold = 0.125f;
         const float JumpThrustPerMp = 0.1184f;              // _DAT_10087e30
         const int FullJumpFuel = 0x712;                     // mech +0xdf4, in ticks
         const float JumpHeatPerTick = 3f * 0.005859375f;     // 0x1003a449: [0x37e] * _DAT_10087fbc
@@ -81,7 +83,7 @@ namespace MW2.Formats
         public int JumpFuel { get; private set; }
         public bool InfiniteJumpFuel { get; private set; }
         public float GeneratedJumpHeat { get; private set; }
-        public bool Airborne { get; private set; }
+        public bool Airborne { get; internal set; }
         int _fuelRechargeRemainder;
 
         // Inputs (control block at game piece +0x4c).
@@ -189,7 +191,8 @@ namespace MW2.Formats
             GeneratedJumpHeat = firingJets ? JumpHeatPerTick * dt : 0f;
             float thrust = MaxSpeed > 0 ? JumpThrustPerMp * JumpMp / (MaxSpeed / MpToSpeed) : 0f;
             float accelX = 0f, accelZ = 0f;
-            float accelY = -Gravity;
+            // Gravity acts unless the mech stands (+0x78) without vertical motion.
+            float accelY = VelY == 0f && !Airborne ? 0f : -Gravity;
 
             // 0x1003880d: flight uses quadratic horizontal drag, not the ground speed target.
             // The original uses game-piece +0x78 (ground contact) as the other flight condition.
@@ -219,7 +222,7 @@ namespace MW2.Formats
             // are honoured only while turn input (+0xc) is exactly zero.
             if (firingJets)
             {
-                Airborne = true;
+                accelY = -Gravity;
                 // _DAT_10087f58 = 3620; the divisor _DAT_10099fe8 comes from the planet.
                 if (VelY > 0) accelY += ((Gravity - thrust) * 3620f * VelY) / JumpClimbDrag;
                 accelY += thrust;
@@ -256,7 +259,7 @@ namespace MW2.Formats
 
             float dx = 0, dy = 0, dz = 0;
             Integrate(ref dx, ref VelX, accelX, dt);
-            if (Airborne) Integrate(ref dy, ref VelY, accelY, dt);
+            Integrate(ref dy, ref VelY, accelY, dt);
             Integrate(ref dz, ref VelZ, accelZ, dt);
             if (VelX < 0.0625f && VelX > -0.0625f) VelX = 0;
             if (VelZ < 0.0625f && VelZ > -0.0625f) VelZ = 0;
@@ -267,27 +270,41 @@ namespace MW2.Formats
             Heading = (float)((Heading + dt / 181.0 * Turn.Current) % 360.0);
         }
 
-        /// <summary>Terrain contact after 0x1003880d integrates vertical velocity.</summary>
-        public float LandAt(float groundY)
+        /// <summary>Vertical velocity of the last <see cref="LandAt"/> that pressed the feet to the ground, else 0:
+        /// 0x1003880d judges the touchdown sound (below -5.384613) and the leg damage (below -16.153839) by it.</summary>
+        public float LandingSpeed { get; private set; }
+
+        /// <summary>Height noise of the port's ground query (a ray from about a kilometre up, single precision), in units.</summary>
+        const float GroundNoise = 0.05f;
+
+        /// <summary>
+        /// Ground contact of 0x1003880d (0x1003956a..0x100396d0). h = feet - ground, or -1 after a hit that counts as a landing
+        /// (<paramref name="sceneLanding"/>, MechSegmentResponse.Lands). Every update clears the ground flag (game piece +0x78)
+        /// and sets it again only for h &lt;= 0; h &lt; 0 also stops the vertical motion and puts the feet on the ground. So a mech that
+        /// walks down a slope leaves the ground and falls onto it again. Returns the damage of each leg.
+        /// </summary>
+        public float LandAt(float groundY, bool sceneLanding = false)
         {
-            float damage = 0f;
-            // 0x1003880d: a mech above the ground (game piece +0x78 = 0) is not held up, gravity takes it down; this is
-            // how units placed at a high start point drop to the ground at mission start. Approximation: 1 m (100 units)
-            // of tolerance keeps slopes and steps walkable (the original compares with the leg offset [0x380]).
-            if (!Airborne && Y > groundY + 100f)
-            {
-                Airborne = true;
-                return 0f;
-            }
-            if (!Airborne || (VelY <= 0 && Y <= groundY))
-            {
-                if (Airborne && VelY < HardLandingSpeed && Y < groundY)
-                    damage = (VelY - HardLandingSpeed) / LandingDamageScale * 50f;
-                Y = groundY;
-                VelY = 0;
-                Airborne = false;
-            }
+            LandingSpeed = 0f;
+            float h = sceneLanding ? -1f : Y - groundY;
+            Airborne = h > (VelY > 0f ? 0f : GroundNoise);
+            if (h >= 0f) return 0f;
+            float damage = VelY < HardLandingSpeed ? (VelY - HardLandingSpeed) / LandingDamageScale * 50f : 0f;
+            LandingSpeed = VelY;
+            Y = groundY;
+            VelY = 0;
             return damage;
+        }
+
+        /// <summary>
+        /// 0x1003974b..0x100397fb: on the ground, with a ground normal that is not vertical, d = cos(heading) * n.z + n.x (the code
+        /// does not multiply n.x by the sine) outside +-<see cref="SlopeThreshold"/> adds gravity * d / dt to the walking speed +0x2c.
+        /// </summary>
+        public void SlopeSpeed(float normalX, float normalZ, int dt)
+        {
+            if (Airborne || dt <= 0 || (Math.Abs(normalX) < 1e-7f && Math.Abs(normalZ) < 1e-7f)) return;
+            float d = (float)Math.Cos(Heading * Math.PI / 180.0) * normalZ + normalX;
+            if (d > SlopeThreshold || d < -SlopeThreshold) Speed.Current += Gravity * d / dt;
         }
 
         /// <summary>mercsw.dll 0x100060a0.</summary>

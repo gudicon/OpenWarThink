@@ -46,6 +46,9 @@ namespace MW2.Autopilot
         bool Prefers(string name) => !string.IsNullOrEmpty(PreferredTargetName) &&
             (name ?? "").IndexOf(PreferredTargetName, System.StringComparison.OrdinalIgnoreCase) >= 0;
         public bool PreferFiringAngles; // Opt-in Mobile tester policy, visible geometry only.
+        readonly System.Collections.Generic.Dictionary<Component, float> _givenUp = new System.Collections.Generic.Dictionary<Component, float>();
+        float _blind, _scanned;
+        Component _blindTarget;
         Component _last;
         Vector3 _previous;
         float _stamp;
@@ -66,6 +69,18 @@ namespace MW2.Autopilot
         public Vector3 InspectionPoint => Unit != null ? Unit.Origin :
             Structure != null ? Structure.transform.position : Point;
 
+        /// <summary>A protected structure stands on the line of fire, before the target or up to 150 m behind it.</summary>
+        public bool ProtectedInLine(Mw2MechCombat self, Mw2MissionDirector director, AutopilotObjectives objectives)
+        {
+            var ray = Point - self.Origin;
+            foreach (var hit in Physics.RaycastAll(self.Origin, ray.normalized, ray.magnitude + 150f))
+            {
+                var s = hit.collider.GetComponentInParent<Mw2Destructible>();
+                if (s != null && !s.Destroyed && objectives.IsProtectTarget(director, s.File, s.ObjectiveMask)) return true;
+            }
+            return false;
+        }
+
         public bool Line(Mw2MechCombat self, Vector3 point, Mw2MechCombat unit = null, Mw2Destructible structure = null)
         {
             var from = self.Origin;
@@ -80,12 +95,20 @@ namespace MW2.Autopilot
                          bool discretionaryStructures = true, bool preferCombatUnits = false)
         {
             var previousUnit = Unit; var previousStructure = Structure;
+            // Mobile tester: a target that stays behind a hill for 90 seconds is left alone for three minutes.
+            Component held = previousUnit != null ? (Component)previousUnit : previousStructure;
+            if (held != _blindTarget) { _blindTarget = held; _blind = 0f; }
+            else if (held != null) _blind = Mathf.Max(0f, _blind + (Clear ? -3f : 1f) * (now - _scanned));
+            _scanned = now;
+            if (PreferFiringAngles && held != null && _blind > 90f)
+            { _givenUp[held] = now + 180f; _blind = 0f; MissionTelemetry.Note("target_given_up", TargetName); }
             Unit = null; Structure = null; ManualVisual = false;
             Vector3 visualPoint = Vector3.zero;
             float best = float.NegativeInfinity;
             foreach (var u in Mw2MechCombat.All)
             {
                 if (u == null || u == self || u.Destroyed || System.Array.IndexOf(AvoidGamepieces, u.GamepieceIndex) >= 0) continue;
+                if (_givenUp.TryGetValue(u, out float unitUntil) && now < unitUntil) continue;
                 bool selectableUnit = self.PilotCanSelect(u), visual = false;
                 Vector3 candidatePoint = u.ModelCentre;
                 if (!selectableUnit)
@@ -103,6 +126,7 @@ namespace MW2.Autopilot
                 // identified. Move to another member instead of inspecting it forever.
                 if (inspect && !destroy && (u.IdentifiedTeams & (1 << self.Team)) != 0) continue;
                 if (u.Side != 1 && !inspect && !destroy) continue;
+                if (!inspect && objectives.IsProtectTarget(director, u.SourceFile, u.ObjectiveMask)) continue;
                 bool clear = visual || Line(self, candidatePoint, u);
                 if (PreferVisibleHead && TryHeadAim(self, u, out var headPoint))
                 { candidatePoint = headPoint; clear = true; }
@@ -145,6 +169,7 @@ namespace MW2.Autopilot
             foreach (var s in Mw2Destructible.All)
             {
                 if (s == null || s.Destroyed || (s.Flags & 0x800) != 0) continue;
+                if (_givenUp.TryGetValue(s, out float structureUntil) && now < structureUntil) continue;
                 bool destroy = objectives.IsDestroyTarget(director, s.File, s.ObjectiveMask);
                 bool inspect = objectives.IsInspectTarget(director, s.File, s.ObjectiveMask);
                 if (inspect && !destroy && (s.IdentifiedTeams & (1 << self.Team)) != 0) continue;
@@ -231,6 +256,7 @@ namespace MW2.Autopilot
                 inspectStructure || unknownHostileStructure;
             Attackable = Unit != null ? Unit.Side == 1 || objectives.IsDestroyTarget(director, Unit.SourceFile, Unit.ObjectiveMask) :
                 (Structure.Side == 1 && !InspectTarget) || destroyStructure;
+            if (Unit != null && objectives.IsProtectTarget(director, Unit.SourceFile, Unit.ObjectiveMask)) Attackable = false;
             if (ManualVisual) { InspectTarget = false; Attackable = true; self.ClearTarget(); }
             else self.PilotSelect(Unit, Structure);
         }

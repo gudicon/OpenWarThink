@@ -148,6 +148,8 @@ namespace MW2
             audio.PrjPath = prj.FilePath;
             audio.CdTrack = mission.CdTrack;
             audio.ClimateSoundRange = mission.SoundRange;
+            var viewRange = root.AddComponent<Mw2ViewRange>();
+            viewRange.Far = mission.ViewRange * PolyModel.UnitsToMeters;
             int placed = 0, skipped = 0, destructibles = 0;
             int areaIndex = 0;
             foreach (var (file, nodes) in mission.Areas)
@@ -159,7 +161,7 @@ namespace MW2
                 var area = new GameObject(file);
                 area.transform.SetParent(root.transform, false);
                 var areaNodes = new Dictionary<int, Transform>();
-                var (p, s) = PlaceNodes(nodes, area.transform, polyById, MeshesFor, lodChains, areaNodes);
+                var (p, s) = PlaceNodes(nodes, area.transform, polyById, MeshesFor, lodChains, areaNodes, viewRange);
                 placed += p;
                 skipped += s;
                 // TSK class 4: looping sounds at area nodes (fires, windmills, taxiing jets, crowds; 0x1000e68f).
@@ -441,7 +443,7 @@ namespace MW2
                         careerUnit.CareerUnit = playerMekData != null;
                     }
                 }
-                if (player.TryGetComponent<Mw2MechController>(out var playerController)) { playerController.PlanetGravity = mission.Gravity; playerController.PlanetJumpDrag = mission.JumpClimbDrag; }
+                if (player.TryGetComponent<Mw2MechController>(out var playerController)) { playerController.PlanetGravity = mission.Gravity; playerController.PlanetJumpDrag = mission.JumpClimbDrag; playerController.PlanetSlopeThreshold = mission.SlopeThreshold; }
                 if (player.TryGetComponent<Mw2MechCombat>(out var playerCombat))
                 {
                     playerCombat.SourceFile = "userstar";
@@ -848,7 +850,8 @@ namespace MW2
 
         static (int placed, int skipped) PlaceNodes(List<BwdNode> nodes, Transform parent,
             Dictionary<int, PrjArchive.Entry> polyById, System.Func<int, List<(Mesh mesh, Material[] materials)>> meshesFor,
-            Dictionary<int, List<(float threshold, List<int> objects)>> lodChains, Dictionary<int, Transform> transforms = null)
+            Dictionary<int, List<(float threshold, List<int> objects)>> lodChains, Dictionary<int, Transform> transforms = null,
+            Mw2ViewRange viewRange = null)
         {
             transforms ??= new Dictionary<int, Transform>();
             int placed = 0, skipped = 0;
@@ -902,6 +905,8 @@ namespace MW2
                 }
                 // POLY objects of a LOD set (flag 0x1000) are steps of one chain; Model_SelectLod 0x10055950 draws one.
                 if (lodChains.TryGetValue(n.PolyId, out var chain)) AddSceneLod(go, renderers, meshes, chain);
+                if (viewRange != null)
+                    viewRange.Add(go.transform, renderers, chain != null ? chain[0].objects.Select(k => meshes[k].mesh) : meshes.Select(m => m.mesh));
                 if (!rubble) placed++;
             }
             foreach (var n in nodes)
@@ -1023,6 +1028,7 @@ namespace MW2
                         controller.FollowCamera = false;
                         controller.PlanetGravity = mission.Gravity;
                         controller.PlanetJumpDrag = mission.JumpClimbDrag;
+                        controller.PlanetSlopeThreshold = mission.SlopeThreshold;
                         if (mekBytes != null)
                         {
                             controller.WalkingMp = System.BitConverter.ToInt32(mekBytes, 4);

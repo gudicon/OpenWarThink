@@ -147,7 +147,8 @@ namespace MW2.Autopilot
                 _telemetry = new MissionTelemetry(_plan, director, pilot, _plan.output);
                 _telemetry.Record.missingResources = mission.Missing.ToArray();
                 pilot.Tactic = (PilotTactic)Enum.Parse(typeof(PilotTactic), _plan.tactic);
-                pilot.Begin();
+                if (!string.IsNullOrEmpty(_plan.drops)) StartCoroutine(Drops(director));
+                else pilot.Begin();
                 Application.targetFrameRate = _plan.speed >= 16 ? -1 : Mathf.RoundToInt(_plan.simulationHz * _plan.speed);
             }
             catch (Exception e) { failure = e; }
@@ -173,6 +174,40 @@ namespace MW2.Autopilot
             pilot.StopPilot();
             Debug.Log("MW2 TEST RESULT: " + result + " " + classification + " -> " + _plan.output);
             Application.Quit(result == "Error" ? 2 : 0);
+        }
+
+        /// <summary>
+        /// Landing trace: lines "second x y z vx vy vz" of the file (metres of the mech's origin, units per tick) put the player's
+        /// mech there; every update after the first line goes to drops.csv of the output folder. The pilot does not drive.
+        /// </summary>
+        IEnumerator Drops(Mw2MissionDirector director)
+        {
+            var lines = File.ReadAllLines(_plan.drops);
+            var control = director.Player.GetComponent<Mw2MechController>(); var unit = director.Player.GetComponent<Mw2MechCombat>();
+            float height = unit.OriginHeight / PolyModel.UnitsToMeters; int drop = 0; string last = null;
+            using (var log = new StreamWriter(Path.Combine(_plan.output, "drops.csv")) { AutoFlush = true })
+            {
+                log.WriteLine("t,drop,x,y,z,vx,vy,vz,onground,ground,hits,legs,radius,ticks");
+                while (control != null)
+                {
+                    if (drop < lines.Length)
+                    {
+                        var f = Array.ConvertAll(lines[drop].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), x => float.Parse(x, CultureInfo.InvariantCulture));
+                        if (director.MissionTime >= f[0])
+                        {
+                            control.TestDrop(new Vector3(f[1] * 100f, f[2] * 100f - height, f[3] * 100f), new Vector3(f[4], f[5], f[6]));
+                            log.WriteLine("# drop " + ++drop + ": " + lines[drop - 1]);
+                        }
+                    }
+                    yield return null;
+                    if (drop == 0) continue;
+                    Vector3 p = control.FeetUnits, v = control.VelocityUnits;
+                    string row = FormattableString.Invariant($"{drop},{p.x / 100f:0.00},{(p.y + height) / 100f:0.00},{p.z / 100f:0.00},{v.x:0.000},{v.y:0.000},{v.z:0.000},{(control.Airborne ? 0 : 1)},{control.GroundUnits / 100f:0.00},{(control.WallHit ? 1 : 0)},{height:0.0},{control.CollisionRadius / PolyModel.UnitsToMeters:0.0}");
+                    if (row == last) continue;
+                    last = row;
+                    log.WriteLine(FormattableString.Invariant($"{director.MissionTime:0.000},") + row + "," + (int)(director.MissionTime * MechMotion.TicksPerSecond));
+                }
+            }
         }
 
         void LoadingLog(string message, string trace, LogType type)

@@ -6,6 +6,7 @@ body:
     attributes:
       value: |
         Thanks for testing OpenWarThink! Please do not attach or paste original game files, saves or anything extracted from them.
+        Some odd behaviour is the same in the original game: please check the [known differences](https://github.com/gudicon/OpenWarThink/blob/main/KNOWN_DIFFERENCES.md) first.
   - type: input
     id: version
     attributes:
@@ -30,6 +31,45 @@ body:
     attributes:
       label: Mission or screen
       description: The mission (for example BET1, TRA2, a random contract) or the shell screen where it happens.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Mission does not start, end or count an objective
+        - Enemies or allies (they stand still, do not shoot, get stuck)
+        - Movement, jumping, collisions, falls
+        - Weapons, damage, heat
+        - Cockpit, HUD, radar, controls
+        - Graphics
+        - Sound or music
+        - Shell (career, MechLab, contracts, saves)
+        - Network game
+        - Mods or the scenario editor
+        - Crash or freeze
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: original
+    attributes:
+      label: Is it different in the original game?
+      options:
+        - Yes, I checked in the original
+        - Yes, as far as I remember
+        - I do not know
+    validations:
+      required: true
+  - type: dropdown
+    id: repeat
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Once
     validations:
       required: true
   - type: textarea
@@ -59,8 +99,18 @@ body:
         Windows: `%USERPROFILE%\AppData\LocalLow\OpenWarThink\MW2Mercs\Player.log`
         macOS: `~/Library/Logs/OpenWarThink/MW2Mercs/Player.log`
         (v0.2.0 and older: `DefaultCompany` instead of `OpenWarThink`.)
+  - type: dropdown
+    id: mods
+    attributes:
+      label: Does it happen with all mods turned off (Options → Mods)?
+      options:
+        - "Yes"
+        - No, only with a mod (name it below)
+        - I did not try
+    validations:
+      required: true
   - type: textarea
     id: extra
     attributes:
       label: Anything else
-      description: Screenshots, the mech and loadout, difficulty settings, remapped controls (controls.json)...
+      description: Screenshots or a video, the mech and loadout, difficulty settings, the mods in use, remapped controls (controls.json)...

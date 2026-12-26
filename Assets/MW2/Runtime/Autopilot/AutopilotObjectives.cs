@@ -36,6 +36,19 @@ namespace MW2.Autopilot
             return false;
         }
 
+        /// <summary>A visible active "defend" order names this target: the pilot never fires at it.</summary>
+        public bool IsProtectTarget(Mw2MissionDirector director, string file, int targetMask)
+        {
+            var team = director.Teams.Find(t => t.Team == 0);
+            for (int i = 0; team != null && i < team.Orders.Count; i++)
+            {
+                var o = team.Orders[i];
+                if (o.Vital && o.Mask == MissionOrder.Protect && director.StateOf(0, i) == Mw2MissionDirector.State.Active &&
+                    (o.Mask & (uint)targetMask) != 0 && string.Equals(o.Target, file, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         public bool IsDestroyTarget(Mw2MissionDirector director, string file, int targetMask, bool mandatoryOnly = false)
         {
             var team = director.Teams.Find(t => t.Team == 0);

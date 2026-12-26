@@ -30,7 +30,8 @@ namespace MW2.Autopilot
                 if (w.Def == null || w.Def.IsAms || !self.PilotWeaponWorks(i) || w.Ammo == 0) continue;
                 if (AvoidAutocannons && (IsAutocannon(w.Def) || groupFire &&
                     self.Weapons.Exists(member => member.Group == w.Group && IsAutocannon(member.Def)))) continue;
-                if (sensor.ManualVisual && w.Def.LockOn) continue;
+                // Weapon_UpdateLock 0x1006d794 locks units only: a missile that needs a lock never leaves for a building.
+                if ((sensor.ManualVisual || sensor.Structure != null) && w.Def.LockOn) continue;
                 bestRange = Mathf.Max(bestRange, w.Def.RangeMeters);
                 bool inRange = sensor.Distance >= w.Def.MinRangeMeters && sensor.Distance <= ShotRange(w.Def, tactic == PilotTactic.Guard && sensor.Structure != null);
                 float heat = w.Def.Heat * Mathf.Max(1, w.Def.Burst);

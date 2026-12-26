@@ -45,6 +45,8 @@ namespace MW2
         public float PlanetGravity = 0.0296f;
         [Tooltip("Jump jet climb damping divisor from PLNT +0x20 (_DAT_10099fe8).")]
         public float PlanetJumpDrag = 100000f;
+        [Tooltip("Slope that changes the walking speed, PLNT +0x2c / 65536 (_DAT_10099fec).")]
+        public float PlanetSlopeThreshold = 0.125f;
         int _lastMascCheck;
 
         [Header("Read-only")]
@@ -57,6 +59,8 @@ namespace MW2
         /// negative means absent/destroyed jets (Mech_LoadMek / Mech_CriticalHit).</summary>
         public int HudJetFuel => JumpDisabled || JumpMp <= 0 ? -2 : JumpFuel;
         public bool Airborne;
+        /// <summary>+0x80 flag 4: the feet are more than the leg offset MGEO[0] above the ground (Airborne is the ground flag +0x78).</summary>
+        public bool LegsOffGround { get; private set; }
         public float VerticalSpeedUnits;
         /// <summary>AI_LeadPoint 0x10005db4 reads the current physics velocity
         /// at mech +0xe28..0xe30, in model units per tick, including the first observation.</summary>
@@ -89,6 +93,16 @@ namespace MW2
             transform.rotation = Quaternion.Euler(0, heading, 0);
         }
 
+        /// <summary>Test runs only: puts the mech in the air at the given feet position (units) with a velocity (units per tick).</summary>
+        internal void TestDrop(Vector3 feet, Vector3 velocity)
+        {
+            _motion.X = feet.x; _motion.Y = feet.y; _motion.Z = feet.z;
+            _motion.VelX = velocity.x; _motion.VelY = velocity.y; _motion.VelZ = velocity.z;
+            _motion.Airborne = true;
+        }
+        internal Vector3 VelocityUnits => new Vector3(_motion.VelX, _motion.VelY, _motion.VelZ);
+        internal Vector3 FeetUnits => new Vector3(_motion.X, _motion.Y, _motion.Z);
+
         public void JumpJetHit()
         {
             if (JumpMp > 0) JumpMp--;
@@ -105,7 +119,7 @@ namespace MW2
             _flightPitch = 0;
             var position = transform.position;
             float heading = transform.eulerAngles.y;
-            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp) { Gravity = PlanetGravity, JumpClimbDrag = PlanetJumpDrag,
+            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp) { Gravity = PlanetGravity, JumpClimbDrag = PlanetJumpDrag, SlopeThreshold = PlanetSlopeThreshold,
                 X = position.x / PolyModel.UnitsToMeters, Y = position.y / PolyModel.UnitsToMeters,
                 Z = position.z / PolyModel.UnitsToMeters, Heading = heading };
             JumpFuel = _motion.JumpFuel;
@@ -127,7 +141,10 @@ namespace MW2
         Vector3 _wallNormal;            // DAT_100a66fc
         Mw2MechCombat _wallUnit;
         Mw2Destructible _wallStructure;
-        bool _wallHit, _wallHitUnit, _bumped;   // this tick's collision; DAT_100ad340 (one bump per contact)
+        bool _hit;                      // this tick's collision, a landing included
+        bool _wallHit, _wallHitUnit, _bumped;   // this tick's collision that is not a landing; DAT_100ad340 (one bump per contact)
+        Vector3 _groundNormal;          // DAT_100a66f0..f8
+        float OriginUnits => TryGetComponent<Mw2MechCombat>(out var unit) ? unit.OriginHeight / PolyModel.UnitsToMeters : 0f;
         Mw2MechCombat _contactUnit; // GP +0x7c, reset before this unit's collision pass.
         int _contactFrame = -1;
         Vector3 _preCollisionVelocity; // source +0xe34..0xe3c, including fractional components.
@@ -156,6 +173,7 @@ namespace MW2
             _motion = new MechMotion(WalkingMp, 0, JumpMp);
             _motion.Gravity = PlanetGravity;
             _motion.JumpClimbDrag = PlanetJumpDrag;
+            _motion.SlopeThreshold = PlanetSlopeThreshold;
             var p = transform.position;
             _motion.X = p.x / PolyModel.UnitsToMeters;
             _motion.Y = p.y / PolyModel.UnitsToMeters;
@@ -213,7 +231,6 @@ namespace MW2
             if (TryGetComponent<Mw2MechCombat>(out var damaged)) _motion.ThrottleScale = damaged.SpeedFactor;   // [0x379]
             if (JumpDisabled) _motion.JumpInput = false;
             float oldX = _motion.X, oldY = _motion.Y, oldZ = _motion.Z;
-            bool wasAirborne = _motion.Airborne;
             int previousFuel = _motion.JumpFuel;
             _motion.Step(now, dt, _animator.CurrentState, _animator.FootContact);
             _preCollisionVelocity = new Vector3(_motion.VelX, _motion.VelY, _motion.VelZ);
@@ -230,13 +247,13 @@ namespace MW2
                 _motion.Y = oldY;
                 _motion.Z = oldZ;
             }
-            float landingSpeed = _motion.VelY;
+            float landingSpeed;
             bool jetsFiring = JumpMp > 0 && _motion.JumpInput && previousFuel > 0;
             var audio = Mw2Audio.Instance;
             if (jetsFiring && audio != null)
             {
                 if (_jetSound == null) _jetSound = audio.StartLoop(0xf3, transform); // 0x10032adc: MECJJRXX
-                _jetSound.volume = Mw2Cockpit.PlayerInCockpit ? 0.5f : 1f;           // FUN_10007081 half flag
+                audio.PlaceLoop(_jetSound, transform.position, Mw2Cockpit.PlayerInCockpit);
                 // The original warns at the first update crossing 0x1c4 fuel ticks, for the player's mech only.
                 if (KeyboardControl && previousFuel > 0x1c4 && _motion.JumpFuel < 0x1c4)
                     audio.Play(0xf2, transform.position, true); // 0x10032adc: MECJFUEL
@@ -275,15 +292,18 @@ namespace MW2
                 }
             }
             float landingDamage = _fall.Frozen ? 0f : Collisions ? Collide(oldX, oldY, oldZ) : _motion.LandAt(0);
+            if (Collisions && !_fall.Frozen) _motion.SlopeSpeed(_groundNormal.x, _groundNormal.z, dt);
+            landingSpeed = _motion.LandingSpeed;
             GamepieceAltitude(oldY);
             Mw2MechCombat landedCombat = null;
             bool isDead = TryGetComponent(out landedCombat) && landedCombat.Destroyed;
-            bool deadLanding = wasAirborne && !_motion.Airborne && landingSpeed < -5.384613f && isDead;
-            bool deadCollision = Collisions && !_fall.Frozen && _wallHit && isDead;
+            bool deadLanding = landingSpeed < -5.384613f && isDead;
+            bool deadCollision = Collisions && !_fall.Frozen && _hit && isDead;
             // 0x1003880d -> 0x10032c4e: a descent below -5.384613 units/tick plays the touchdown, MECMTNSF (0xfb) down to
             // -16.153839 and MECMTNHD (0xfa) below it, at half volume in the cockpit.
             // The same function first jolts the player's eye (FUN_10032cfb): the dip and nod after a drop or a jump.
-            if (wasAirborne && !_motion.Airborne && landingSpeed < -5.384613f && !deadLanding)
+            // After a hit that is a landing the speed is the response's: a quarter of the fall, along the reflection.
+            if (landingSpeed < -5.384613f && !deadLanding)
             {
                 if (TryGetComponent<Mw2Cockpit>(out var joltCockpit)) joltCockpit.LandingJolt(landingSpeed);
                 if (audio != null)
@@ -301,7 +321,8 @@ namespace MW2
             // Mech_UpdateControl 0x1003a449 clears flags 1 and 4 while the jets burn with fuel left. Both run after the
             // ANIM tasks of the frame, so the legs freeze in the pose they had when the jets fired or the mech left the ground.
             float legOffset = TryGetComponent<Mw2MechCombat>(out var legs) ? legs.OriginHeight / PolyModel.UnitsToMeters : 0f;
-            if (_motion.Y - _groundUnits > legOffset || (JumpMp > 0 && _motion.JumpInput && _motion.JumpFuel > 0))
+            LegsOffGround = _motion.Y - _groundUnits > legOffset;
+            if (LegsOffGround || (JumpMp > 0 && _motion.JumpInput && _motion.JumpFuel > 0))
                 _animator.HoldPose();
 
             bool updateGait = !isDead || !landedCombat.DeathControlFinished;
@@ -529,7 +550,8 @@ namespace MW2
 
         void WallBump(Mw2Audio audio, float speed)
         {
-            if (!_wallHit) { _bumped = false; return; }
+            if (!_hit) { _bumped = false; return; }
+            if (!_wallHit) return;
             if (_bumped || !Mw2Cockpit.PlayerInCockpit) return;
             _bumped = true;
             // Mech_UpdatePhysics 0x1003880d: FUN_10022122 tells the other player about the contact, once per contact in the cockpit.
@@ -546,38 +568,26 @@ namespace MW2
         float Collide(float oldX, float oldY, float oldZ)
         {
             LastWall = "";
-            _wallHit = _wallHitUnit = false;
+            _hit = _wallHit = _wallHitUnit = false;
             _wallUnit = null;
             _wallStructure = null;
             const float m = PolyModel.UnitsToMeters;
             bool unitContact = CollideUnits(); // 0x10034470: units precede GT/scene segments.
             if (!unitContact) CollideScene(oldX, oldY, oldZ);
 
-            // Mech_UpdatePhysics1003880d calls World_GroundHeight100186b1 after
-            // integration. Its1000-unit near-height window also admits a surface
-            // just ABOVE falling feet: LandAt must see it on the crossing frame.
-            // Filtering it out while airborne makes raised terrain disappear
-            // under the mech (LUT4 start:120m ->114.0306m -> erroneous world0).
-            float currentY = _motion.Y * m;
-            float ground = Mw2Ground.Height(new Vector3(_motion.X * m, currentY, _motion.Z * m));
-            // A type 1 building blocks the original 3D movement segment even though World_GroundHeight ignores it.
-            // Sweep down from the previous foot height so a fast frame cannot pass through its box-top roof.
-            float previousY = oldY * m;
-            if (previousY >= currentY - 0.01f)
-            {
-                var roofProbe = new Vector3(_motion.X * m, previousY + 0.5f, _motion.Z * m);
-                float sweep = Mathf.Max(1f, previousY - currentY + 1f);
-                foreach (var h in Physics.RaycastAll(roofProbe, Vector3.down, sweep,
-                             Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
-                {
-                    var surface = h.collider.GetComponentInParent<Mw2Surface>();
-                    if (surface == null || surface.CollisionType != 1 || h.normal.y < 0.5f) continue;
-                    if (h.point.y <= previousY + 0.01f && h.point.y >= currentY - 0.01f && h.point.y > ground)
-                        ground = h.point.y;
-                }
-            }
-            _groundUnits = ground / m;
-            return _motion.LandAt(ground / m);
+            // 0x100391af (after a hit) and 0x1003953d (no hit) ask World_GroundHeight 0x100186b1 with the higher of the old and the
+            // new origin height. The query also admits a surface up to 1000 units above the feet, so a
+            // mech that falls past the ground in one update still lands on it.
+            float feet = _motion.Y;
+            float query = Mathf.Max(oldY, feet) + OriginUnits;
+            float ground = Mw2Ground.Height(new Vector3(_motion.X, query, _motion.Z) * m, out var groundNormal) / m;
+            _groundNormal = groundNormal;
+            _groundUnits = ground;
+            // A unit under the feet is a landing too, except in a network game with a normal above 0.866 (0x10039224).
+            bool lands = _hit && MechSegmentResponse.Lands(_wallNormal.y, feet - ground) &&
+                         !(Mw2MechCombat.NetGame && _wallHitUnit && _wallNormal.y > 0.866f);
+            _wallHit = _hit && !lands;
+            return _motion.LandAt(ground, lands);
         }
 
         /// <summary>
@@ -587,9 +597,8 @@ namespace MW2
         /// r short of it and a quarter of the rest of the move along the reflected direction: the mech bounces off,
         /// it does not slide. The velocity becomes the reflection times -|saved velocity| / 4. A second call with the
         /// corrected move (0x100390b0) doubles that velocity on another hit, and a hit on another object keeps the old
-        /// position. A hit whose normal y is above 0.7071 (DAT_10087f74) with the feet within -10000..1000 units of
-        /// World_GroundHeight is a landing in the original (0x1003907e..0x10039133): there the port keeps its own
-        /// ground following (LandAt) instead of the response.
+        /// position. Collide then decides whether the hit is a landing. The roof of a type 1 box more than 1000 units above
+        /// the ground is not one, World_GroundHeight does not see it: the mech keeps bouncing on it and never stands.
         /// </summary>
         void CollideScene(float oldX, float oldY, float oldZ)
         {
@@ -608,12 +617,9 @@ namespace MW2
                 if (second != first) position = start;
                 velocity = new AiLeadPoint.Vector(velocity.X * 2f, velocity.Y * 2f, velocity.Z * 2f);
             }
-            float feet = position.Y - mgeo0;
-            float ground = Mw2Ground.Height(new Vector3(position.X * m, feet * m, position.Z * m)) / m;
-            if (normal.Y > 0.7071f && feet - ground < 1000f && feet - ground > -10000f) return;
             _motion.X = position.X - offset.x; _motion.Y = position.Y - offset.y; _motion.Z = position.Z - offset.z;
             _motion.VelX = velocity.X; _motion.VelY = velocity.Y; _motion.VelZ = velocity.Z;
-            _wallHit = true;
+            _hit = true;
             _wallNormal = new Vector3(normal.X, normal.Y, normal.Z);
             _wallStructure = first.GetComponentInParent<Mw2Destructible>();
             LastWall = first.name;
@@ -697,10 +703,13 @@ namespace MW2
                 body.Vx *= 2; body.Vy *= 2; body.Vz *= 2;
                 _contactUnit = secondOther;
             }
-            _wallHit = _wallHitUnit = true;
+            _hit = _wallHitUnit = true;
             _wallUnit = _contactUnit;
             LastWall = _contactUnit.name;
-            _wallNormal = (transform.position - _contactUnit.transform.position).normalized;
+            // DAT_100a66fc: the contact normal, delta / FUN_100461fe(delta), after which the origin stands at other + normal * (r1 + r2).
+            var otherOrigin = _contactUnit.Origin / m;
+            float reach = body.Radius + _contactUnit.SphereRadius / m;
+            _wallNormal = reach > 0f ? new Vector3(body.X - otherOrigin.x, body.Y - otherOrigin.y, body.Z - otherOrigin.z) / reach : Vector3.forward;
             _motion.X = body.X - offset.x / m; _motion.Y = body.Y - offset.y / m; _motion.Z = body.Z - offset.z / m;
             _motion.VelX = body.Vx; _motion.VelY = body.Vy; _motion.VelZ = body.Vz;
             return true;

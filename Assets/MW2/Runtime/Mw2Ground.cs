@@ -15,8 +15,13 @@ namespace MW2
         static RaycastHit[] s_hits = new RaycastHit[32];
 
         /// <summary>Ground height in metres under <paramref name="point"/> (metres).</summary>
-        public static float Height(Vector3 point)
+        public static float Height(Vector3 point) => Height(point, out _);
+
+        /// <summary>The same with the normal of the chosen surface (DAT_100a66f0..f8), zero when there is none.</summary>
+        public static float Height(Vector3 point, out Vector3 normal)
         {
+            normal = Vector3.zero;
+            Vector3 nearNormal = Vector3.zero, belowNormal = Vector3.zero;
             float near = float.NegativeInfinity, below = float.NegativeInfinity;
             var from = new Vector3(point.x, Mathf.Max(point.y, 0f) + 10000f * Units + 1000f, point.z);
             int n;
@@ -36,11 +41,11 @@ namespace MW2
                 var surface = h.collider.GetComponentInParent<Mw2Surface>();
                 if (surface == null || !surface.Walkable) continue;
                 float y = h.point.y;
-                if (y < point.y && y > below) below = y;
-                if (point.y < y + tolerance && y - tolerance < point.y && y > near) near = y;
+                if (y < point.y && y > below) { below = y; belowNormal = h.normal; }
+                if (point.y < y + tolerance && y - tolerance < point.y && y > near) { near = y; nearNormal = h.normal; }
             }
-            if (!float.IsNegativeInfinity(near)) return near;
-            if (!float.IsNegativeInfinity(below)) return below;
+            if (!float.IsNegativeInfinity(near)) { normal = nearNormal; return near; }
+            if (!float.IsNegativeInfinity(below)) { normal = belowNormal; return below; }
             return 0f;
         }
     }

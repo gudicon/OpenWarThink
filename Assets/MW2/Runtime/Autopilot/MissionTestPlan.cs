@@ -13,7 +13,7 @@ namespace MW2.Autopilot
     {
         public string gameFolder = Mw2GameFolder.Default;
         public string missions = "BET3", campaign = "", mech = "COMMANDO", mek = "CMD00STD";
-        public string output = "", mode = "Fair", tactic = "Balanced", mekFile = "", randomContract = "";
+        public string output = "", mode = "Fair", tactic = "Balanced", mekFile = "", randomContract = "", drops = "";
         public int attempts = 1, seed = 12345, attempt = 1;
         public float timeout = 600f, speed = 1f;
         public int simulationHz = 60;   // game frames per game second: the original's step depends on it
@@ -45,6 +45,7 @@ namespace MW2.Autopilot
                     case "--mode": p.mode = Next(); break;
                     case "--tactic": p.tactic = Next(); break;
                     case "--invulnerable": p.invulnerable = true; break;
+                    case "--drops": p.drops = Next(); break;
                     case "--quit": p.quit = true; break;
                     case "--headless": p.headless = true; break;
                 }

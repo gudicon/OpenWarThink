@@ -67,7 +67,7 @@ namespace MW2
         }
 
         void OnEnable() => Camera.onPreCull += BeforeCamera;
-        void BeforeCamera(Camera camera) { if (camera == Camera.main) RenderFor(camera); }
+        void BeforeCamera(Camera camera) { if (camera == Camera.main) { Mw2ViewRange.Apply(camera); RenderFor(camera); } }
 
         /// <summary>Also used by offscreen validation: all depth/probe transforms must match the reviewed view.</summary>
         public static void RenderFor(Camera camera)

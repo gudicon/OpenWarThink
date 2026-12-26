@@ -242,9 +242,15 @@ namespace MW2
             }
         }
 
+        /// <summary>DAT_100ad36c: Mech_ApplyDamage 0x10037b59 and Mech_HeatExplode 0x10035915 do nothing until the first unit of the
+        /// mission has finished its power-up (Mech_UpdateControl 0x1003a449, state 1 -> 2; type 3 units, 0x10058b17, do not count).
+        /// So a unit that starts high above the ground survives the drop at mission start. A mission clears it.</summary>
+        internal static bool DamageLive = true;
+
         /// <summary>Mech_HeatExplode 0x10035915: the first live ammo bin takes a critical; with none, destroy the unit.</summary>
         void HeatExplosion()
         {
+            if (!DamageLive) return;
             var hit = MechHeatExplosion.FirstLiveAmmo(SectionItems, SectionGone, Ammunition.Live);
             if (hit.section != 0)
             {
@@ -1163,7 +1169,7 @@ namespace MW2
             // Shot_Move 0x10010f40, Effect_AreaDamageUnits 0x10012b59: the owner's machine alone applies damage.
             if (NetGame && !IsPlayer) return;
             if (NetGame && Mw2NetGame.Instance != null) Mw2NetGame.Instance.LocalHit(source);
-            if (Destroyed || damage <= 0f || location < 1 || location > 8) return;
+            if (!DamageLive || Destroyed || damage <= 0f || location < 1 || location > 8) return;
             // Mech_ApplyDamage 0x10037b59: units of type 2 on the player's side and, with mw2dif.cfg +1, the player take none.
             if ((Side == 0 && GamepieceType == 2) || (IsPlayer && Mw2Options.GameOptions.Invulnerable)) return;
             if (location == 3) location = UnityEngine.Random.Range(0, 3) switch { 0 => 2, 1 => 3, _ => 4 };

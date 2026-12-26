@@ -398,11 +398,17 @@ namespace MW2.Formats
         /// <summary>World_LoadChunks 0x10070e92: PLNT body +0x20, when above zero, goes to _DAT_10099fe8 (built-in 100000),
         /// the divisor of the jump jets' climb damping in Mech_UpdatePhysics 0x1003880d. Most planets use 50000.</summary>
         public float JumpClimbDrag = 100000f;
+        /// <summary>World_LoadChunks 0x10070e92: PLNT body +0x2c / 65536, when above zero, goes to _DAT_10099fec (built-in 0.125),
+        /// the slope from which the ground changes a mech's walking speed in Mech_UpdatePhysics 0x1003880d.</summary>
+        public float SlopeThreshold = 0.125f;
         /// <summary>World_LoadChunks 0x10070e92: PLNT body +0x30 is tested for zero and stored in
         /// DAT_100a6bc4; a zero marks an atmosphere hostile to ejection.</summary>
         public bool HostileAtmosphere;
         /// <summary>CLIM body +4, 0x10070e92: maximum range of positioned sounds in metres; zero disables the cutoff.</summary>
         public short SoundRange;
+        /// <summary>VIEW body +4, 0x10070e92 -> DAT_1009e868: the camera's far distance (+0x40) in model units; the DLL's
+        /// own value is 150000. See Mw2ViewRange.</summary>
+        public float ViewRange = 150000f;
 
         /// <summary>
         /// MUSI (World_LoadChunks 0x10070e92): i16 MUS resource id at body +0 (-1 = look up the name at +2, e.g. "track2").
@@ -461,6 +467,8 @@ namespace MW2.Formats
                         Temperature = BitConverter.ToInt32(d, b + 0x1c);
                         int climbDrag = BitConverter.ToInt32(d, b + 0x20);
                         if (climbDrag > 0) JumpClimbDrag = climbDrag;
+                        int slope = BitConverter.ToInt32(d, b + 0x2c);
+                        if (slope > 0) SlopeThreshold = slope / 65536f;
                         HostileAtmosphere = BitConverter.ToInt32(d, b + 0x30) == 0;
                         // World_LoadChunks 0x10070e92: DAT_1008eb78 = (PLNT +0x38 == 0), explosion sun flashes allowed.
                         if (len >= 0x3c) ExplosionFlashes = BitConverter.ToInt32(d, b + 0x38) == 0;
@@ -492,6 +500,9 @@ namespace MW2.Formats
                             Radius = BitConverter.ToInt32(d, b + 12) * PolyModel.UnitsToMeters,
                             Color = new Color(0.6f, 0.6f, 0.6f)
                         });
+                        break;
+                    case "VIEW" when len >= 8:
+                        ViewRange = BitConverter.ToInt32(d, b + 4);
                         break;
                     case "CLIM" when len >= 6:
                         SoundRange = BitConverter.ToInt16(d, b + 4);

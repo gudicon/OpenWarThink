@@ -550,6 +550,7 @@ namespace MW2
                 enabled = new bool[own.Length];
                 for (int k = 0; k < own.Length; k++) { enabled[k] = own[k].enabled; own[k].enabled = false; }
             }
+            Mw2ViewRange.Window = _viewCamera;
             _viewCamera.Render();
             if (own != null)
                 for (int k = 0; k < own.Length; k++) own[k].enabled = enabled[k];
