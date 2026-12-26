@@ -19,6 +19,11 @@ Checked in the original program's code or data; items marked * were also seen in
   cache has no time limit, so it never counts as done. Leaving the mission or destroying the cache counts as a failure. *
   A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293). The original's code wins it: hold
   `Ctrl`+`Alt`+`Shift` and type `li` (from v0.10.11).
+- **Star League caches give no weapons**, in GRA5 for example. The version 1.1 shell skips the code that hands out a mission's
+  own rewards; you only get what you salvage from wrecks.
+- **Tons of ammunition can stick together** in the MechLab. Remove the first ton of a type and add two, or repair a mech whose
+  first ton was used up: two tons share one number, leave the mech together, and only one returns to the stock.
+- **One hit on a three-slot double heat sink** loses the whole heat sink, while its other two slots stay taken.
 - **Distant terrain appears out of nowhere.** Each mission has its own view distance, 400 to 6400 m, usually 800 m. *
 - **Distant explosions are loud but late.** Sound fades slowly and travels at about 1 km in 3 seconds.
 - **GRA2: a Jenner falls from a mountain at the start and survives.** Nothing takes damage until the first unit has
