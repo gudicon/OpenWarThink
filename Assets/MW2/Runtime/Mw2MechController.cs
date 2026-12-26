@@ -373,27 +373,39 @@ namespace MW2
             }
             for (int i = 0; i < 26; i++)
             {
-                if (!Input.GetKeyDown(KeyCode.A + i)) continue;
-                _cheatKeys = (_cheatKeys + (char)('A' + i));
-                if (_cheatKeys.Length > 2) _cheatKeys = _cheatKeys.Substring(_cheatKeys.Length - 2);
-                if (_cheatKeys == "IN")
-                {
-                    _cheatJets = !_cheatJets;
-                    if (_cheatJets) _jumpMpBeforeCheat = JumpMp;
-                    JumpMp = _cheatJets ? Mathf.Max(6, JumpMp) : _jumpMpBeforeCheat;
-                    _motion.SetJumpMp(JumpMp);
-                    ShowCheatMessage(_cheatJets ? "Jump jets enabled" : "Jump jets restored");
-                    _cheatKeys = "";
-                }
-                else if (_cheatKeys == "CR")
-                {
-                    _cheatInfiniteFuel = !_cheatInfiniteFuel;
-                    _motion.SetInfiniteJumpFuel(_cheatInfiniteFuel);
-                    ShowCheatMessage(_cheatInfiniteFuel ? "Infinite jump fuel enabled" : "Infinite jump fuel disabled");
-                    _cheatKeys = "";
-                }
+                if (Input.GetKeyDown(KeyCode.A + i)) CheatLetter((char)('A' + i));
             }
 #endif
+        }
+
+        /// <summary>One letter typed with Ctrl+Alt+Shift held (0x10025ce4, codes at 0x10090360).</summary>
+        void CheatLetter(char letter)
+        {
+            _cheatKeys += letter;
+            if (_cheatKeys.Length > 2) _cheatKeys = _cheatKeys.Substring(_cheatKeys.Length - 2);
+            if (_cheatKeys == "IN")
+            {
+                _cheatJets = !_cheatJets;
+                if (_cheatJets) _jumpMpBeforeCheat = JumpMp;
+                JumpMp = _cheatJets ? Mathf.Max(6, JumpMp) : _jumpMpBeforeCheat;
+                _motion.SetJumpMp(JumpMp);
+                ShowCheatMessage(_cheatJets ? "Jump jets enabled" : "Jump jets restored");
+                _cheatKeys = "";
+            }
+            else if (_cheatKeys == "CR")
+            {
+                _cheatInfiniteFuel = !_cheatInfiniteFuel;
+                _motion.SetInfiniteJumpFuel(_cheatInfiniteFuel);
+                ShowCheatMessage(_cheatInfiniteFuel ? "Infinite jump fuel enabled" : "Infinite jump fuel disabled");
+                _cheatKeys = "";
+            }
+            else if (_cheatKeys == "LI")
+            {
+                // DAT_100ad398 = 1, without a message; the codes are read only outside network games (DAT_100a6c3c = 0).
+                var director = FindAnyObjectByType<Mw2MissionDirector>();
+                if (director != null && !Mw2MechCombat.NetGame) director.WinByCode = true;
+                _cheatKeys = "";
+            }
         }
 
         void ShowCheatMessage(string message)

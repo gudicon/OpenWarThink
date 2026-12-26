@@ -1349,8 +1349,46 @@ namespace MW2.Autopilot
             CheckCareerRoute(shell);
             CheckRandomCareerReload(shell);
             CheckLut4ObjectiveCapacity(shell);
+            CheckWinCode(shell);
             CheckFixedUnitPilots(shell);
             shell.Anims.Clear(); shell.Handler = null; shell.Surface = null;
+        }
+
+        // GRA5: with every visible order done the mandatory protect order without a time limit keeps the mission going, as in the
+        // running original; the code "li" (0x10025ce4) wins it.
+        void CheckWinCode(MW2.Shell.Mw2Shell shell)
+        {
+            const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var previousUnits = new HashSet<Mw2MechCombat>(Mw2MechCombat.All);
+            GameObject scene = null;
+            try
+            {
+                scene = Mw2MissionBuilder.Build(shell.Prj, Plan.gameFolder, "GRA5", "COMMANDO", 1, "CMD00STD");
+                var director = scene.GetComponent<Mw2MissionDirector>(); director.enabled = false;
+                typeof(Mw2MissionDirector).GetMethod("Start", fields).Invoke(director, null);
+                var update = typeof(Mw2MissionDirector).GetMethod("Update", fields);
+                update.Invoke(director, null);
+                foreach (var target in director.OrderTargets(0, 1)) target.Structure.IdentifiedTeams |= 1;
+                foreach (var target in director.OrderTargets(0, 2)) target.Unit.Destroyed = true;
+                update.Invoke(director, null);
+                Check(director.StateOf(0, 1) == Mw2MissionDirector.State.Succeeded && director.StateOf(0, 2) == Mw2MissionDirector.State.Succeeded &&
+                    director.StateOf(0, 3) == Mw2MissionDirector.State.Active && director.MissionResult == Mw2MissionDirector.Result.Running,
+                    "GRA5 goes on after the cache is identified and secured, as in the original");
+                var player = Mw2MechCombat.All.First(u => !previousUnits.Contains(u) && u.IsPlayer).GetComponent<Mw2MechController>();
+                var letter = typeof(Mw2MechController).GetMethod("CheatLetter", fields);
+                letter.Invoke(player, new object[] { 'I' }); letter.Invoke(player, new object[] { 'L' });
+                update.Invoke(director, null);
+                Check(director.MissionResult == Mw2MissionDirector.Result.Running, "Letters in the wrong order do not win the mission");
+                letter.Invoke(player, new object[] { 'I' });
+                update.Invoke(director, null);
+                Check(director.MissionResult == Mw2MissionDirector.Result.Success, "The code LI wins the mission");
+            }
+            finally
+            {
+                if (scene != null) DestroyImmediate(scene);
+                foreach (var unit in Mw2MechCombat.All.ToArray())
+                    if (unit != null && !previousUnits.Contains(unit)) DestroyImmediate(unit.gameObject);
+            }
         }
 
         // Objective_AddTarget1004045b retains at most40 registrations. Actual LUT4

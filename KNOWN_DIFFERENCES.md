@@ -17,7 +17,8 @@ Checked in the original program's code or data; items marked * were also seen in
 - **SIG4: the DropShip can get stuck** and never reach its landing point. *
 - **GRA5 does not end** after the enemies are destroyed and the cache is inspected. A hidden mandatory order to protect the
   cache has no time limit, so it never counts as done. Leaving the mission or destroying the cache counts as a failure. *
-  A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293).
+  A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293). The original's code wins it: hold
+  `Ctrl`+`Alt`+`Shift` and type `li` (from v0.10.11).
 - **Distant terrain appears out of nowhere.** Each mission has its own view distance, 400 to 6400 m, usually 800 m. *
 - **Distant explosions are loud but late.** Sound fades slowly and travels at about 1 km in 3 seconds.
 - **GRA2: a Jenner falls from a mountain at the start and survives.** Nothing takes damage until the first unit has

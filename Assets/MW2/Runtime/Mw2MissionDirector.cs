@@ -85,6 +85,11 @@ namespace MW2
         /// no shipped mission has one. The time limit still applies.
         /// </summary>
         public bool ObjectivesDecide = true;
+        /// <summary>
+        /// DAT_100ad398, set by the code "li" (0x10025ce4): the next check of an undecided mission is a success whatever its
+        /// orders say (0x100421e6). GRA5 cannot be won without it: its mandatory protect order has no time limit.
+        /// </summary>
+        public bool WinByCode;
         [Tooltip("Seconds after the start when the result was decided (team +0x8, DAT_10200788); -1 while running.")]
         public float FinishTime = -1f;
 
@@ -555,7 +560,8 @@ namespace MW2
                 if (s == State.Failed || s == State.FailedOther) failed = true;
                 if (s != State.Succeeded) allDone = false;
             }
-            if (failed) FinishMission(Result.Failure);
+            if (WinByCode) FinishMission(Result.Success);
+            else if (failed) FinishMission(Result.Failure);
             else if (allDone && ObjectivesDecide) FinishMission(Result.Success);
             // Mission_CheckObjectives 0x100422e8: DAT_10200650 is whole seconds (ticks / 181), and
             // team header +0xC is checked only after mandatory success/failure has been decided.

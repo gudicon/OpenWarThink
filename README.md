@@ -139,7 +139,7 @@ The defaults:
 | Camera | `C` cockpit / external; `Ctrl`+arrows turn the pilot's head (cockpit) or orbit the mech (external); `Z` / `Shift`+`Z` zoom; keypad `7` / `9` glance left / right, keypad `5` centre; `F7` / `F8` rear / down HUD window; `F10` follow a missile |
 
 Titanium cheat codes: during a mission hold `Ctrl`+`Alt`+`Shift` and type `in` (jump jets on
-your mech) or `cr` (infinite jump fuel).
+your mech), `cr` (infinite jump fuel) or `li` (win the mission; single player only).
 
 ### Automated test pilot
 
