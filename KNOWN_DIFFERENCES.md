@@ -15,6 +15,9 @@ Checked in the original program's code or data; items marked * were also seen in
 - **A mech that lost a leg lies down and stops firing** when its body is tilted too far.
 - **BET2: the governor's car is destroyed within about 80–100 seconds** if you do not help it. *
 - **SIG4: the DropShip can get stuck** and never reach its landing point. *
+- **GRA5 does not end** after the enemies are destroyed and the cache is inspected. A hidden mandatory order to protect the
+  cache has no time limit, so it never counts as done. Leaving the mission or destroying the cache counts as a failure. *
+  A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293).
 - **Distant terrain appears out of nowhere.** Each mission has its own view distance, 400 to 6400 m, usually 800 m. *
 - **Distant explosions are loud but late.** Sound fades slowly and travels at about 1 km in 3 seconds.
 - **GRA2: a Jenner falls from a mountain at the start and survives.** Nothing takes damage until the first unit has
@@ -48,7 +51,5 @@ Checked in the original program's code or data; items marked * were also seen in
 
 ## Still open
 
-- **GRA5** may not end after all enemies are destroyed and the cache is inspected. We do not know whether the original
-  behaves the same way. If you have played it in the original, please tell us.
 - **SIG3** uses the same DropShip route as SIG4 and may have the same problem; not yet compared with the original.
 - Night and infrared colours late in IVA3 and IVA5 still need a comparison with the original.
