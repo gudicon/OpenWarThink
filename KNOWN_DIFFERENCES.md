@@ -24,6 +24,10 @@ Checked in the original program's code or data; items marked * were also seen in
 - **Tons of ammunition can stick together** in the MechLab. Remove the first ton of a type and add two, or repair a mech whose
   first ton was used up: two tons share one number, leave the mech together, and only one returns to the stock.
 - **One hit on a three-slot double heat sink** loses the whole heat sink, while its other two slots stay taken.
+- **The instant action MechLab can refuse a variant for its ammunition** after stuck tons (see above) were removed.
+- **A mech with a destroyed engine or actuators can be launched again** without repair, and walks at full speed.
+- **Opening Customizing can take a few points of armour.** Armour weight is rounded to half a ton and points above it are lost.
+- **A weapon replaced by the repair becomes the last one** in the weapon order.
 - **Distant terrain appears out of nowhere.** Each mission has its own view distance, 400 to 6400 m, usually 800 m. *
 - **Distant explosions are loud but late.** Sound fades slowly and travels at about 1 km in 3 seconds.
 - **GRA2: a Jenner falls from a mountain at the start and survives.** Nothing takes damage until the first unit has
@@ -50,6 +54,9 @@ Checked in the original program's code or data; items marked * were also seen in
 - Movie Playback, Video Options and the Windows help are not available (their menu items are grey).
 - Cockpit Controls opens the port's own key binding screen.
 - Saved games, custom mechs and settings are written to your user folder, never to the game folder.
+
+- A game saved before a random mission gets its own map back when loaded. By its code, the original keeps the map of the random
+  mission started last.
 
 **Network**
 - MercNet uses its own protocol and cannot connect to the original game; there is no IPX, modem or ActiveNet support.
