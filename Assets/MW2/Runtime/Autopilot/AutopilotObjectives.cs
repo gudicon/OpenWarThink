@@ -178,7 +178,7 @@ namespace MW2.Autopilot
             var ray = Mw2MechCombat.StructureCentre(target) - self.Origin;
             if (ray.magnitude > Mw2MechCombat.TargetRangeUnits * PolyModel.UnitsToMeters) return false;
             if (self.PilotCanSelect(target) || ray.sqrMagnitude < 0.01f) return true;
-            return !self.FirstHit(self.Origin, ray.normalized, ray.magnitude + 0.5f, out var hit) ||
+            return !self.Probe(self.Origin, ray.normalized, ray.magnitude + 0.5f, out var hit) ||
                 hit.collider.GetComponentInParent<Mw2Destructible>() == target;
         }
 

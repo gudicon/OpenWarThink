@@ -36,7 +36,7 @@ namespace MW2.Autopilot
                     var delta = candidate - eye; float distance = delta.magnitude;
                     if (distance < 0.01f || distance > Mw2MechCombat.TargetRangeUnits * Formats.PolyModel.UnitsToMeters ||
                         Vector3.Dot(look, delta / distance) < 0.34202015f) continue;
-                    if (self.FirstHit(eye, delta / distance, distance + 0.5f, out var hit) &&
+                    if (self.Probe(eye, delta / distance, distance + 0.5f, out var hit) &&
                         hit.collider != null && hit.collider.GetComponentInParent<Mw2Destructible>() == target)
                     { point = hit.point; return true; }
                 }
@@ -86,7 +86,7 @@ namespace MW2.Autopilot
             var from = self.Origin;
             var delta = point - from;
             if (delta.sqrMagnitude < 0.01f) return true;
-            if (!self.FirstHit(from, delta.normalized, delta.magnitude + 0.5f, out var h)) return true;
+            if (!self.Probe(from, delta.normalized, delta.magnitude + 0.5f, out var h)) return true;
             if (unit != null && h.collider.GetComponentInParent<Mw2MechCombat>() == unit) return true;
             return structure != null && h.collider.GetComponentInParent<Mw2Destructible>() == structure;
         }
@@ -277,7 +277,7 @@ namespace MW2.Autopilot
                 var candidate = renderer.bounds.center; var ray = candidate - eye;
                 if (ray.sqrMagnitude < 0.01f || ray.magnitude > Mw2MechCombat.TargetRangeUnits * Formats.PolyModel.UnitsToMeters ||
                     Vector3.Dot(look, ray.normalized) < 0.34202015f) continue;
-                if (self.FirstHit(eye, ray.normalized, ray.magnitude + 0.5f, out var hit) &&
+                if (self.Probe(eye, ray.normalized, ray.magnitude + 0.5f, out var hit) &&
                     hit.collider.GetComponentInParent<Mw2MechCombat>() == target && map.SectionOf(hit.collider.transform) == section)
                 { point = candidate; return true; }
             }
@@ -295,7 +295,7 @@ namespace MW2.Autopilot
                 var delta = candidate - eye;
                 if (delta.sqrMagnitude < 0.01f || delta.magnitude > Mw2MechCombat.TargetRangeUnits * Formats.PolyModel.UnitsToMeters ||
                     Vector3.Dot(look, delta.normalized) < 0.34202015f) continue; //70-degree eye cone
-                if (self.FirstHit(eye, delta.normalized, delta.magnitude + 0.5f, out var hit) &&
+                if (self.Probe(eye, delta.normalized, delta.magnitude + 0.5f, out var hit) &&
                     hit.collider.GetComponentInParent<Mw2MechCombat>() == target)
                 { point = candidate; return true; }
             }
@@ -316,7 +316,7 @@ namespace MW2.Autopilot
             bool Hits(Vector3 candidate)
             {
                 var ray = candidate - origin;
-                if (ray.sqrMagnitude <= 0.01f || !self.FirstHit(origin, ray.normalized, ray.magnitude + 0.5f, out var hit) ||
+                if (ray.sqrMagnitude <= 0.01f || !self.Probe(origin, ray.normalized, ray.magnitude + 0.5f, out var hit) ||
                     hit.collider == null || hit.collider.GetComponentInParent<Mw2Destructible>() != target) return false;
                 physical = hit.point;
                 return true;

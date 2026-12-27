@@ -17,6 +17,8 @@ Checked in the original program's code or data; items marked * were also seen in
 - **SIG3 and SIG4: the DropShip can get stuck** and never reach its landing point. In a ten-minute run of SIG3 the original's
   ship circled far to the west, and the mission went on with the enemies at Nav Alpha destroyed. A player described it in
   [2009](https://www.mech2.org/forum/viewtopic.php?t=826). The win code below helps. *
+- **Speed can change a little on level ground next to a hill.** The game sometimes uses the slope left over from its last hit
+  test, even one made by the player's crosshair, so where you look can slightly change how a unit moves nearby.
 - **GRA5 does not end** after the enemies are destroyed and the cache is inspected. A hidden mandatory order to protect the
   cache has no time limit, so it never counts as done. Leaving the mission or destroying the cache counts as a failure. *
   A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293). The original's code wins it: hold
@@ -50,6 +52,8 @@ Checked in the original program's code or data; items marked * were also seen in
 **Combat and AI**
 - Lines of sight and shots are tested by Unity's physics; hits on the scenery can differ in rare cases.
 - Units are updated in Unity's order, so a battle does not repeat shot for shot.
+- The leftover slope next to hills (see above) grows with the frame rate in the original. The port holds it at its strength at
+  90 frames per second, and which slope is left over is approximate.
 - In our test runs damage did not depend on the frame rate in any steady way, but a small effect is not ruled out.
 
 **Shell**
@@ -66,6 +70,7 @@ Checked in the original program's code or data; items marked * were also seen in
 
 ## Still open
 
-- **SIG3 and SIG4**: one player of the original wrote that the DropShip in SIG3 did arrive on the third try. In the port it now
-  arrives in some runs: at 20 and 45 frames per second, but not at 15, 30, 60 or 90. What decides it in the original is not known.
+- **SIG3 and SIG4**: one player of the original wrote that the DropShip in SIG3 did arrive on the third try. In our test runs of
+  the port at 15 to 90 frames per second it no longer arrives, and in SIG3 it follows recordings of the original to within a metre
+  for the first half minute of flight. What made it arrive for that player is not known.
 - Night and infrared colours late in IVA3 and IVA5 still need a comparison with the original.

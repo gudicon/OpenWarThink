@@ -201,7 +201,7 @@ namespace MW2
                 return true;
             }
             if (s == AiState.Follow || s == AiState.Recon || s == AiState.Patrol || s == AiState.GoDirect) TorsoSweep();
-            var to = point - transform.position;
+            var to = point - (_combat != null ? _combat.Feet : transform.position);
             float flat = new Vector2(to.x, to.z).magnitude / PolyModel.UnitsToMeters;
             float bearing = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg - transform.eulerAngles.y;
             bearing = Mathf.Repeat(bearing + 180f, 360f) - 180f;

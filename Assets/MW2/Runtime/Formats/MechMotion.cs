@@ -104,6 +104,10 @@ namespace MW2.Formats
         public bool FeetToTorso;
         /// <summary>gp +0x10 != 2 (not an AI pilot): the stopped-turn walk of 0x1003a449 applies.</summary>
         public bool ManualControl = true;
+        /// <summary>+0x80 flag 4 after the last physics update: the feet stand more than MGEO[0] above the ground.</summary>
+        public bool LegsOffGround;
+        /// <summary>[0x37c]: the player's autopilot is on.</summary>
+        public bool AutopilotOn;
 
         // Outputs for the animation (game piece +0x88 / +0x8c).
         public int AnimTarget = -1;
@@ -150,8 +154,18 @@ namespace MW2.Formats
         {
             // Control (0x1003a449).
             float turnUnits = Math.Clamp(TurnInput, -1f, 1f) * 1024f;
-            float speedFactor = Math.Min(Speed.Current / 10000f, 80f);
-            Turn.Target = turnUnits / 1024f * TurnLimit * (float)Math.Sin((speedFactor + 90f) * Math.PI / 180.0);
+            // The turn target [0xe], 0x1003a449. With the jets held it is twice the 90 degree rate, 0 with an empty tank. With the
+            // legs off the ground (+0x80 flag 4) it is 0 unless the autopilot [0x37c] is on. A unit that stands (speed [0xb] exactly 0)
+            // does not turn, except the player's mech while its leg factor [0x379] is above 0.
+            if (JumpMp > 0 && JumpInput)
+                Turn.Target = InfiniteJumpFuel || JumpFuel - dt > 0 ? 2f * (turnUnits / 1024f * 90f) : 0f;
+            else if (!LegsOffGround)
+            {
+                float speedFactor = Speed.Current / 10000f;
+                Turn.Target = speedFactor != 0f || ManualControl && ThrottleScale > 0f
+                    ? turnUnits / 1024f * TurnLimit * AiLeadPoint.Sine(Math.Min(speedFactor, 80f) + 90f) : 0f;
+            }
+            else if (!AutopilotOn) Turn.Target = 0f;
 
             // 0x1003a449: [0x12] = control +8 * [0x379] + 1/64, unclamped (the throttle channel spans -120..1082 / 65536).
             Throttle.Target = ThrottleInput * FullThrottle * ThrottleScale + ThrottleBias;
@@ -190,9 +204,10 @@ namespace MW2.Formats
 
             float speed = Speed.Current;
             if (speed < 0.00048828125f && speed > -0.00048828125f) speed = 0;
-            double h = Heading * Math.PI / 180.0;
-            float targetX = speed * (float)Math.Sin(h);     // +0xbc
-            float targetZ = speed * (float)Math.Cos(h);     // +0xb8
+            // 0x1003a3fa..: +0xbc and +0xb8 come from the 512 step sine table (0x10045ed6), taken at the end of the last update.
+            float sin = AiLeadPoint.Sine(Heading), cos = AiLeadPoint.Sine(Heading + 90f);
+            float targetX = speed * sin;     // +0xbc
+            float targetZ = speed * cos;     // +0xb8
             bool firingJets = JumpMp > 0 && JumpInput && JumpFuel > 0;
             GeneratedJumpHeat = firingJets ? JumpHeatPerTick * dt : 0f;
             float thrust = _walkingMp > 0 ? JumpThrustPerMp * JumpMp / _walkingMp : 0f;
@@ -235,7 +250,6 @@ namespace MW2.Formats
                 if (TurnInput == 0f && (JumpLeft || JumpRight || JumpForward || JumpBackward))
                 {
                     accelY = VelY > 0 ? -Gravity : 0f;
-                    float sin = (float)Math.Sin(h), cos = (float)Math.Cos(h);
                     // Source priority: left, right, forward, backward (one direction per tick).
                     if (JumpLeft) { accelX -= cos * thrust; accelZ += sin * thrust; }
                     else if (JumpRight) { accelX += cos * thrust; accelZ -= sin * thrust; }
@@ -305,12 +319,14 @@ namespace MW2.Formats
         /// <summary>
         /// 0x1003974b..0x100397fb: on the ground, with a ground normal that is not vertical, d = cos(heading) * n.z + n.x (the code
         /// does not multiply n.x by the sine) outside +-<see cref="SlopeThreshold"/> adds gravity * d / dt to the walking speed +0x2c.
+        /// A <paramref name="stale"/> normal (not of the ground under the unit) is a side effect of the original that grows as 1 / dt^2, so
+        /// the port holds it at the strength of 2 ticks per update, the original at 90 frames per second.
         /// </summary>
-        public void SlopeSpeed(float normalX, float normalZ, int dt)
+        public void SlopeSpeed(float normalX, float normalZ, int dt, bool stale = false)
         {
             if (Airborne || dt <= 0 || (Math.Abs(normalX) < 1e-7f && Math.Abs(normalZ) < 1e-7f)) return;
-            float d = (float)Math.Cos(Heading * Math.PI / 180.0) * normalZ + normalX;
-            if (d > SlopeThreshold || d < -SlopeThreshold) Speed.Current += Gravity * d / dt;
+            float d = AiLeadPoint.Sine(Heading + 90f) * normalZ + normalX;
+            if (d > SlopeThreshold || d < -SlopeThreshold) Speed.Current += stale && dt < 2 ? Gravity * d * dt / 4f : Gravity * d / dt;
         }
 
         /// <summary>mercsw.dll 0x100060a0.</summary>

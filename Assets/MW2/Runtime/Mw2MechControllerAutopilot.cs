@@ -94,6 +94,8 @@ namespace MW2
             to = ToWorld(ex, y, ez);
         }
 
+        internal int AvoidNextTest => _avoidNextTest;   // +0x1e0
+        internal int ClockTicks => (int)_clock;
         internal string LastProbe = "";   // test log only: the first obstacle the look-ahead segments found
 
         bool AvoidHit(Vector3 from, Vector3 to, out Mw2ShotHit hit)

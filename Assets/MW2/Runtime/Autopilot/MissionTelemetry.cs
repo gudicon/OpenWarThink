@@ -19,6 +19,7 @@ namespace MW2.Autopilot
         readonly Dictionary<int, string> _tacticalStates = new Dictionary<int, string>();
         readonly Dictionary<(int, int), string> _tacticalOrders = new Dictionary<(int, int), string>();
         float _nextTactical;
+        readonly StreamWriter _fine; readonly float _fineFrom, _fineTo;   // --pilot-fine-log FROM-TO: aircraft (GP type 8) every update
         readonly string _folder;
         readonly MissionValidationMode _validation;
         readonly List<string> _errors = new List<string>();
@@ -43,6 +44,14 @@ namespace MW2.Autopilot
             _events = new StreamWriter(Path.Combine(folder, "events.jsonl"), false) { AutoFlush = true };
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--pilot-tactical-log") >= 0)
                 _tactical = new StreamWriter(Path.Combine(folder, "tactical.jsonl"), false);
+            var args = Environment.GetCommandLineArgs(); int fine = Array.IndexOf(args, "--pilot-fine-log");
+            if (fine >= 0 && fine + 1 < args.Length)
+            {
+                var span = args[fine + 1].Split('-');
+                _fineFrom = float.Parse(span[0], CultureInfo.InvariantCulture); _fineTo = float.Parse(span[1], CultureInfo.InvariantCulture);
+                _fine = new StreamWriter(Path.Combine(folder, "fine.csv"), false);
+                _fine.WriteLine("t,unit,x,y,z,heading,vx,vy,vz,turn,throttle,ground,hit,side,obstacle,wall,ticks,nexttest,speed");
+            }
             var options = Mw2Options.GameOptions;
             Record = new MissionRunRecord { mission = director.MissionId, mech = director.PlayerModel, mek = director.PlayerMek,
                 mode = plan.mode, tactic = plan.tactic, seed = plan.seed, attempt = plan.attempt,
@@ -133,7 +142,7 @@ namespace MW2.Autopilot
         public void Sample()
         {
             if (_finished || _director == null || _pilot.Combat == null) return;
-            SampleTactical();
+            SampleTactical(); SampleFine();
             if (_director.MissionTime < _nextSample) return;
             _nextSample = _director.MissionTime + 0.1f;
             if (_validation != null) _validation.Sample();
@@ -284,6 +293,17 @@ namespace MW2.Autopilot
                 kind = kind, reticleError = _pilot.ReticleError, sensorRange = _pilot.Sensors.Distance, clear = _pilot.Sensors.Clear, attackable = _pilot.Sensors.Attackable, sensorGp = _pilot.Sensors.Unit != null ? _pilot.Sensors.Unit.GamepieceIndex : -1, sensorTarget = _pilot.Sensors.TargetName, units = Mw2MechCombat.All.Where(u => u != null).Select(Observe).ToArray() }));
             _tactical.Flush();
         }
+        void SampleFine()
+        {
+            float t = _director.MissionTime;
+            if (_fine == null || t < _fineFrom || t > _fineTo) return;
+            foreach (var u in Mw2MechCombat.All)
+            {
+                if (u == null || u.GamepieceType != 8 || !u.TryGetComponent<Mw2MechController>(out var c)) continue;
+                var p = u.Origin; var v = c.VelocityUnits;
+                _fine.WriteLine(FormattableString.Invariant($"{t:0.0000},{u.GamepieceIndex},{p.x:0.000},{p.y:0.000},{p.z:0.000},{c.HeadingDeg:0.00},{v.x:0.000},{v.y:0.000},{v.z:0.000},{c.Turn * 1024f:0.0},{c.Throttle / 64f:0.00000},{c.GroundUnits / 100f:0.00},{(c.WallHit ? 1 : 0)},{c.AvoidSide},{(c.AvoidObstacle != null ? 1 : 0)},{c.LastWall},{c.ClockTicks},{c.AvoidNextTest - c.ClockTicks},{c.SpeedBlock:0.000}"));
+            }
+        }
         void SampleTactical()
         {
             if (_tactical == null) return;
@@ -316,6 +336,7 @@ namespace MW2.Autopilot
             if (s_current == this) s_current = null;
             _events.Dispose();
             _tactical?.Dispose();
+            _fine?.Dispose();
         }
     }
 }

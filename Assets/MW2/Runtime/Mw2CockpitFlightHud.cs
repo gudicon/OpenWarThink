@@ -513,7 +513,7 @@ namespace MW2
             FlightLabel(new Rect(r.width / 2 - 30 * k, 36 * k, 60 * k, 20 * k), heading.ToString("000") + "°", 13, null, TextAnchor.MiddleCenter);
             GUI.EndGroup();
             Vector3? where = null;
-            if (_combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.transform.position;
+            if (_combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.Feet;
             else if (_combat.TargetStructure != null && !_combat.TargetStructure.Destroyed) where = _combat.TargetStructure.Position;
             else if (_director != null && _combat.TargetNav >= 0 && _combat.TargetNav < _director.Navs.Count) where = _director.Navs[_combat.TargetNav].Position;
             if (where.HasValue)

@@ -640,7 +640,7 @@ namespace MW2
         public Mw2Destructible Structure;
 
         public Vector3 Position => Kind == TargetKind.Nav ? Nav.Position :
-            Kind == TargetKind.Unit && Unit != null ? Unit.transform.position :
+            Kind == TargetKind.Unit && Unit != null ? Unit.Feet :
             Structure != null ? Structure.Position : default;
         public bool Destroyed => Kind == TargetKind.Unit ? Unit == null || Unit.Destroyed :
             Kind == TargetKind.Structure && (Structure == null || Structure.Destroyed);

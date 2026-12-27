@@ -96,7 +96,7 @@ namespace MW2
         public Vector3 TargetPoint(Mw2MechCombat target) =>
             target != null && target.GamepieceType == 1 &&
             AiTables.Styles[Mathf.Clamp(PilotStyleId, 0, AiTables.Styles.Length - 1)].AimLow == 1
-                ? target.transform.position : target != null ? target.Origin : transform.position;
+                ? target.Feet : target != null ? target.Origin : transform.position;
 
         /// <summary>
         /// FUN_1000a168 0x1000a168 / Target_Validate for an AI pilot: +0xdc = the target, +0xc0 flat and +0xc4 3D distance
@@ -273,7 +273,7 @@ namespace MW2
             int sector = 0;
             if (target != null)
             {
-                var d = transform.position - target.transform.position;
+                var d = (_combat != null ? _combat.Feet : transform.position) - target.Feet;
                 float b = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg - target.transform.eulerAngles.y;
                 b = (b + 360f) % 360f;
                 sector = (int)(b / 45f + 0.5f);

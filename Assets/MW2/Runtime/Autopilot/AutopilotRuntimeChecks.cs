@@ -240,7 +240,7 @@ namespace MW2.Autopilot
                 CheckMixedTieOrder();
                 CheckNativeBoxSegments();
                 CheckPathWorldBoxes();
-                CheckGroundCandidateCapacity();
+                CheckGroundCandidateCapacity(); CheckStaleGroundNormal();
                 CheckPartRepresentations(director);
                 CheckNetworkRegeneration(director);
                 CheckNetworkEquipmentRegeneration(director);
@@ -1785,6 +1785,28 @@ namespace MW2.Autopilot
                     "Expanded ground query preserves native highest-below fallback outside the near-height window");
             }
             finally { DestroyImmediate(root); }
+        }
+
+        // 1001ad58: level ground inside a hill's rectangle answers height 0 and keeps the normal of the last test.
+        void CheckStaleGroundNormal()
+        {
+            var root = new GameObject("Native type 5 ground fixture"); Mesh mesh = null; var saved = Mw2Ground.LastNormal;
+            try
+            {
+                root.transform.position = new Vector3(100000, 0, 100000);
+                mesh = new Mesh { vertices = new[] { Vector3.zero, new Vector3(0, 0, 10), new Vector3(10, 5, 0) }, triangles = new[] { 0, 1, 2 } };
+                root.AddComponent<MeshCollider>().sharedMesh = mesh; root.AddComponent<Mw2Surface>().CollisionType = 5;
+                Physics.SyncTransforms();
+                var left = new Vector3(0.4f, 0.5f, -0.8f); Mw2Ground.LastNormal = left;
+                float y = Mw2Ground.UnitHeight(root.transform.position + new Vector3(9, 1, 9), out var normal, out bool stale);
+                Check(y == 0f && stale && normal == left, "Level ground in a hill's rectangle keeps the normal of the last test");
+                Mw2Ground.UnitHeight(root.transform.position + new Vector3(20, 1, 9), out normal, out stale);
+                Check(!stale && normal == Vector3.zero, "Ground outside every hill's rectangle has no normal");
+                y = Mw2Ground.UnitHeight(root.transform.position + new Vector3(2, 1, 2), out normal, out stale);
+                Check(!stale && Mathf.Abs(y - 1f) < 0.001f && normal.x < -0.4f && Mw2Ground.LastNormal == normal,
+                    "A polygon under the point gives its own height and normal and leaves the normal for later tests");
+            }
+            finally { Mw2Ground.LastNormal = saved; DestroyImmediate(root); if (mesh != null) DestroyImmediate(mesh); }
         }
 
         // 10004934 -> 10019e70 -> 10017f60: real native transforms and world-axis boxes.

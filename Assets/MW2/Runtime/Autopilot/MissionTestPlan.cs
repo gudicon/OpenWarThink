@@ -17,6 +17,9 @@ namespace MW2.Autopilot
         public int attempts = 1, seed = 12345, attempt = 1;
         public float timeout = 600f, speed = 1f;
         public int simulationHz = 60;   // game frames per game second: the original's step depends on it
+        public int simulationTicks;     // exact ticks per frame, as the original's /F=n gives floor(181 / n); 0 = simulationHz
+        /// <summary>One frame in seconds. The small excess keeps the truncated tick clocks from losing a tick to rounding.</summary>
+        public float FrameSeconds => simulationTicks > 0 ? (float)((simulationTicks + 1e-5) / Formats.MechMotion.TicksPerSecond) : 1f / simulationHz;
         public bool child, invulnerable, quit, headless;
 
         public static MissionTestPlan Parse(string[] args)
@@ -42,6 +45,7 @@ namespace MW2.Autopilot
                     case "--timeout": p.timeout = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--speed": p.speed = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--sim-hz": p.simulationHz = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--sim-ticks": p.simulationTicks = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--mode": p.mode = Next(); break;
                     case "--tactic": p.tactic = Next(); break;
                     case "--invulnerable": p.invulnerable = true; break;
@@ -59,6 +63,7 @@ namespace MW2.Autopilot
             if (float.IsNaN(timeout) || float.IsInfinity(timeout) || timeout < 1 || timeout > 86400) throw new ArgumentException("Timeout must be 1..86400 seconds");
             if (float.IsNaN(speed) || speed < 1 || speed > 16) throw new ArgumentException("Speed must be 1..16");
             if (simulationHz < 10 || simulationHz > 181) throw new ArgumentException("Simulation rate must be 10..181");
+            if (simulationTicks < 0 || simulationTicks > 18) throw new ArgumentException("Ticks per frame must be 1..18, or 0 to use the simulation rate");
             if (mode != "Fair" && mode != "Validation") throw new ArgumentException("Mode must be Fair or Validation");
             if (invulnerable && mode != "Validation") throw new ArgumentException("Invulnerability is allowed only in Validation");
             if (!Enum.TryParse<PilotTactic>(tactic, out _)) throw new ArgumentException("Unknown tactic " + tactic);

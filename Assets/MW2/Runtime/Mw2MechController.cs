@@ -89,6 +89,7 @@ namespace MW2
             }
             _motion.X = x; _motion.Y = y; _motion.Z = z;
             _motion.Heading = heading;
+            FlightShift = Vector3.zero;
             transform.position = new Vector3(x, y, z) * PolyModel.UnitsToMeters;
             transform.rotation = Quaternion.Euler(0, heading, 0);
         }
@@ -101,6 +102,7 @@ namespace MW2
             _motion.Airborne = true;
         }
         internal Vector3 VelocityUnits => new Vector3(_motion.VelX, _motion.VelY, _motion.VelZ);
+        internal float SpeedBlock => _motion.Speed.Current;     // [0xb]
         internal Vector3 FeetUnits => new Vector3(_motion.X, _motion.Y, _motion.Z);
 
         public void JumpJetHit()
@@ -117,7 +119,9 @@ namespace MW2
             Jump = JumpForward = JumpBackward = JumpLeft = JumpRight = false;
             _fall.Falling = _fall.Down = false; _fall.Angle = _fall.Rate = _fall.Pitch = 0;
             _flightPitch = 0;
-            var position = transform.position;
+            var position = transform.position - FlightShift;
+            FlightShift = Vector3.zero;
+            transform.position = position;
             float heading = transform.eulerAngles.y;
             _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp, PlanetGravity) { JumpClimbDrag = PlanetJumpDrag, SlopeThreshold = PlanetSlopeThreshold,
                 X = position.x / PolyModel.UnitsToMeters, Y = position.y / PolyModel.UnitsToMeters,
@@ -144,6 +148,7 @@ namespace MW2
         bool _hit;                      // this tick's collision, a landing included
         bool _wallHit, _wallHitUnit, _bumped;   // this tick's collision that is not a landing; DAT_100ad340 (one bump per contact)
         Vector3 _groundNormal;          // DAT_100a66f0..f8
+        bool _staleNormal;              // it came from an earlier test, not from the ground here (Mw2Ground.UnitHeight)
         float OriginUnits => TryGetComponent<Mw2MechCombat>(out var unit) ? unit.OriginHeight / PolyModel.UnitsToMeters : 0f;
         Mw2MechCombat _contactUnit; // GP +0x7c, reset before this unit's collision pass.
         int _contactFrame = -1;
@@ -217,6 +222,8 @@ namespace MW2
 
             _motion.FeetToTorso = _feetToTorso;
             _motion.ManualControl = KeyboardControl;
+            _motion.LegsOffGround = LegsOffGround;
+            _motion.AutopilotOn = KeyboardControl && Autopilot;
             if (!_feetToTorso) _motion.TurnTargetOverride = null;
             _motion.ThrottleInput = Throttle;
             _motion.TurnInput = Turn;
@@ -291,7 +298,7 @@ namespace MW2
                 }
             }
             float landingDamage = _fall.Frozen ? 0f : Collisions ? Collide(oldX, oldY, oldZ) : _motion.LandAt(0);
-            if (Collisions && !_fall.Frozen) _motion.SlopeSpeed(_groundNormal.x, _groundNormal.z, dt);
+            if (Collisions && !_fall.Frozen) _motion.SlopeSpeed(_groundNormal.x, _groundNormal.z, dt, _staleNormal);
             landingSpeed = _motion.LandingSpeed;
             GamepieceAltitude(oldY);
             Mw2MechCombat landedCombat = null;
@@ -342,8 +349,11 @@ namespace MW2
                 _fall.Step(dt, grounded, grounded && ThingTouchesGround());
             }
             // The fall pitch +0x5c turns the body about the feet (the transform's origin, the foot point of 0x10039cf5);
-            // GP type 8 tilts with its climb (FUN_100090a7).
+            // GP type 8 tilts with its climb (FUN_100090a7), about its origin.
             transform.rotation = Quaternion.Euler(_fall.Pitch + _flightPitch, _motion.Heading, 0);
+            FlightShift = _flightPitch == 0f ? Vector3.zero : (Quaternion.Euler(_fall.Pitch, _motion.Heading, 0) * Vector3.up -
+                transform.rotation * Vector3.up) * (OriginUnits * PolyModel.UnitsToMeters);
+            if (_flightPitch != 0f) transform.position += FlightShift;
             // 1003a1c8: player reticle/convergence runs in physics, before a later fire hook.
             if (TryGetComponent<Mw2MechCombat>(out var aimingCombat)) aimingCombat.UpdatePlayerConvergence(now);
 
@@ -413,6 +423,13 @@ namespace MW2
         }
 
         float _flightPitch;             // +0x5c of GP type 8
+
+        /// <summary>
+        /// How far the flight pitch moved this transform (the foot point) from the feet of the upright unit, metres. Mech_UpdatePhysics
+        /// 0x1003880d writes +0x50..+0x58 itself and turns the node about that point, so the pitch of a GP type 8 never moves
+        /// its origin: the feet swing under it. (The fall of a mech turns about the feet, MechFall.) Zero without flight pitch.
+        /// </summary>
+        internal Vector3 FlightShift { get; private set; }
 
         /// <summary>
         /// Mech_UpdatePhysics 0x1003880d after the landing code, single play only: GP type 2 (fighters, hover and wheeled
@@ -591,7 +608,7 @@ namespace MW2
             // mech that falls past the ground in one update still lands on it.
             float feet = _motion.Y;
             float query = Mathf.Max(oldY, feet) + OriginUnits;
-            float ground = Mw2Ground.Height(new Vector3(_motion.X, query, _motion.Z) * m, out var groundNormal) / m;
+            float ground = Mw2Ground.UnitHeight(new Vector3(_motion.X, query, _motion.Z) * m, out var groundNormal, out _staleNormal) / m;
             _groundNormal = groundNormal;
             _groundUnits = ground;
             // A unit under the feet is a landing too, except in a network game with a normal above 0.866 (0x10039224).
@@ -615,7 +632,7 @@ namespace MW2
         {
             if (!TryGetComponent<Mw2MechCombat>(out var self) || (!self.IsPlayer && self.PowerState != 2 && self.PowerState != 4)) return;
             const float m = PolyModel.UnitsToMeters;
-            var offset = (self.Origin - transform.position) / m;
+            var offset = (self.Origin - self.Feet) / m;
             var start = new AiLeadPoint.Vector(oldX + offset.x, oldY + offset.y, oldZ + offset.z);
             float mgeo0 = self.OriginHeight / m, radius = CollisionRadius / m;
             if (!MechSegmentResponse.TryBuild(start, new AiLeadPoint.Vector(_motion.X - oldX, _motion.Y - oldY, _motion.Z - oldZ),
@@ -684,6 +701,7 @@ namespace MW2
             foreach (var h in Physics.RaycastAll(end, -dir, range, Mw2HitPart.MovementMask, QueryTriggerInteraction.Ignore))
                 Consider(h, range - h.distance, true);
             hitClipped = clipped; hitNormal = normal; hitObject = hitCollider;
+            if (hitCollider != null) Mw2Ground.LastNormal = new Vector3(normal.X, normal.Y, normal.Z);
             return hitCollider != null;
         }
 
@@ -694,7 +712,7 @@ namespace MW2
         {
             if (!TryGetComponent<Mw2MechCombat>(out var self) || (!self.IsPlayer && self.PowerState != 2 && self.PowerState != 4)) return false;
             const float m = PolyModel.UnitsToMeters;
-            var offset = self.Origin - transform.position;
+            var offset = self.Origin - self.Feet;
             var body = new MechSphereContact.Body { X = _motion.X + offset.x / m, Y = _motion.Y + offset.y / m,
                 Z = _motion.Z + offset.z / m, Radius = CollisionRadius / m,
                 Vx = _preCollisionVelocity.x, Vy = _preCollisionVelocity.y, Vz = _preCollisionVelocity.z };

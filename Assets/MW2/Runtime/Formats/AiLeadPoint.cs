@@ -34,7 +34,7 @@ namespace MW2.Formats
         }
 
         /// <summary>FUN_10045ed6: mirrored nearest sine lookup.</summary>
-        static float Sine(float angle)
+        internal static float Sine(float angle)
         {
             if (Math.Abs(angle) < 1e-7f) return 0;
             bool negative = angle < 0;

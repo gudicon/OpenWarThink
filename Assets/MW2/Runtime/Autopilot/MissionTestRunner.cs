@@ -101,7 +101,8 @@ namespace MW2.Autopilot
             {
                 Directory.CreateDirectory(_plan.output);
                 if (File.Exists(Path.Combine(_plan.output, "result.json"))) throw new IOException("Attempt already exists; choose a new output directory");
-                Time.timeScale = 1f; Time.captureFramerate = _plan.simulationHz;
+                Time.timeScale = 1f; Time.captureDeltaTime = _plan.FrameSeconds;
+                Mw2Input.UseMouse = false; // a pointer over the window turns the torso and changes the run
                 DifficultyConfig.UserFolder = Application.persistentDataPath;
                 Mw2Input.GameFolder = _plan.gameFolder;
                 var options = Mw2Options.GameOptions;
@@ -145,11 +146,12 @@ namespace MW2.Autopilot
             try
             {
                 _telemetry = new MissionTelemetry(_plan, director, pilot, _plan.output);
+                _telemetry.Record.simulationHz = 1f / _plan.FrameSeconds;
                 _telemetry.Record.missingResources = mission.Missing.ToArray();
                 pilot.Tactic = (PilotTactic)Enum.Parse(typeof(PilotTactic), _plan.tactic);
                 if (!string.IsNullOrEmpty(_plan.drops)) StartCoroutine(Drops(director));
                 else pilot.Begin();
-                Application.targetFrameRate = _plan.speed >= 16 ? -1 : Mathf.RoundToInt(_plan.simulationHz * _plan.speed);
+                Application.targetFrameRate = _plan.speed >= 16 ? -1 : Mathf.RoundToInt(_plan.speed / _plan.FrameSeconds);
             }
             catch (Exception e) { failure = e; }
             Application.logMessageReceived -= LoadingLog;
@@ -298,7 +300,7 @@ namespace MW2.Autopilot
             var args = new List<string> { "--mw2-child", "--mission", mission, "--mech", _plan.mech, "--mek", _plan.mek,
                 "--game-folder", _plan.gameFolder, "--output", folder, "--attempt", attempt.ToString(), "--seed", seed.ToString(),
                 "--timeout", _plan.timeout.ToString(CultureInfo.InvariantCulture), "--speed", _plan.speed.ToString(CultureInfo.InvariantCulture),
-                "--sim-hz", _plan.simulationHz.ToString(CultureInfo.InvariantCulture), "--mode", _plan.mode, "--tactic", _plan.tactic, "-logFile", Path.Combine(folder, "Player.log") };
+                "--sim-hz", _plan.simulationHz.ToString(CultureInfo.InvariantCulture), "--sim-ticks", _plan.simulationTicks.ToString(CultureInfo.InvariantCulture), "--mode", _plan.mode, "--tactic", _plan.tactic, "-logFile", Path.Combine(folder, "Player.log") };
             if (!string.IsNullOrEmpty(_plan.mekFile)) { args.Add("--mek-file"); args.Add(_plan.mekFile); }
             if (_plan.invulnerable) args.Add("--invulnerable");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--mw2-mute") >= 0) args.Add("--mw2-mute");

@@ -196,9 +196,9 @@ namespace MW2.Autopilot
                         var eye = p + Vector3.up * self.OriginHeight;
                         var ray = sensors.Point - eye;
                         var path = p - self.transform.position;
-                        if (self.FirstHit(eye, ray.normalized, ray.magnitude, out var hit) &&
+                        if (self.Probe(eye, ray.normalized, ray.magnitude, out var hit) &&
                             hit.collider.GetComponentInParent<Mw2MechCombat>() == null &&
-                            !self.FirstHit(self.Origin, path.normalized, path.magnitude, out _)) return p;
+                            !self.Probe(self.Origin, path.normalized, path.magnitude, out _)) return p;
                     }
             return self.transform.position + lateral * 70f - toward.normalized * (seekCover ? 90f : 0f);
         }

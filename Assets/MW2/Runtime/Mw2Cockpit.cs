@@ -719,7 +719,7 @@ namespace MW2
             {
                 int f = unit.GamepieceFlags;
                 if (unit == _combat || (f & 0x1400) == 0 || (f & 0x4816) != 0) continue;
-                var p = ToRadar(unit.transform.position, out bool inside);
+                var p = ToRadar(unit.Feet, out bool inside);
                 if (inside) DrawSprite(BySide(unit.Side, RadarFriendly, RadarEnemy, RadarNeutral), p);
             }
             foreach (var gt in Mw2Destructible.All)
@@ -748,7 +748,7 @@ namespace MW2
                 int f = targetUnit != null ? targetUnit.GamepieceFlags : targetGt.GtFlags;
                 int side = targetUnit != null ? targetUnit.Side : targetGt.Side;
                 bool shown = (f & 0x1400) != 0 && (targetGt != null || (f & 0x800) == 0);
-                var p = ToRadar(targetUnit != null ? targetUnit.transform.position : targetGt.Position, out bool inside);
+                var p = ToRadar(targetUnit != null ? targetUnit.Feet : targetGt.Position, out bool inside);
                 DrawSprite(!inside ? BySide(side, RadarOffFriendly, RadarOffEnemy, RadarOffNeutral)
                     : shown ? BySide(side, RadarTargetFriendly, RadarTargetEnemy, RadarTargetNeutral)
                     : BySide(side, RadarTargetHiddenFriendly, RadarTargetHiddenEnemy, RadarTargetHiddenNeutral), p);
@@ -809,7 +809,7 @@ namespace MW2
                 // 0x10065990: GP +0x110, "Mech" when empty ("Unknown" only with GP flag 0x100 unidentified; no GPS has it).
                 name = string.IsNullOrEmpty(target.DisplayName) ? "Mech" : target.DisplayName;
                 color = target.Side == 0 ? 0x0e : target.Side == 2 ? 6 : 10;
-                where = target.transform.position;
+                where = target.Feet;
             }
             else if (structure != null)
             {
@@ -1205,7 +1205,7 @@ namespace MW2
             // Target: our combat target, else the selected nav.
             Vector3? where = null;
             bool nav = false;
-            if (_combat != null && _combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.transform.position;
+            if (_combat != null && _combat.Target != null && !_combat.Target.Destroyed) where = _combat.Target.Feet;
             else if (_combat != null && _combat.TargetStructure != null) where = _combat.TargetStructure.Position;
             else if (_combat != null && _director != null && _combat.TargetNav >= 0 && _combat.TargetNav < _director.Navs.Count)
             {

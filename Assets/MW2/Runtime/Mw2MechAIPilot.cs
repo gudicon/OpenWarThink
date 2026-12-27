@@ -398,7 +398,7 @@ namespace MW2
 
         float FlatDistance(AiTarget target)
         {
-            var delta = target.Position - transform.position;
+            var delta = target.Position - (_combat != null ? _combat.Feet : transform.position);
             return new Vector2(delta.x, delta.z).magnitude;
         }
 

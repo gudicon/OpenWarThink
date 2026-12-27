@@ -99,7 +99,7 @@ namespace MW2
         internal static Vector3 Aim(Mw2MechCombat owner, Vector3 from, Vector3 direction, float reach)
         {
             float best = reach;
-            if (owner != null && owner.FirstHit(from, direction, reach, out var hit)) best = Mathf.Min(best, hit.distance);
+            if (owner != null && owner.Probe(from, direction, reach, out var hit)) best = Mathf.Min(best, hit.distance);
             const float step = 4f, under = 25f * PolyModel.UnitsToMeters;
             bool Below(float d)
             {

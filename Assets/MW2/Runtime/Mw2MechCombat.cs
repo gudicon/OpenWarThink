@@ -840,6 +840,9 @@ namespace MW2
         /// <summary>The engine object's origin (+0x50..+0x58): OriginHeight above the feet, turned with the unit.</summary>
         public Vector3 Origin => transform.position + transform.rotation * Vector3.up * OriginHeight;
 
+        /// <summary>The point under the origin of the upright unit: this transform without the swing of a GP type 8's flight pitch.</summary>
+        public Vector3 Feet => TryGetComponent<Mw2MechController>(out var control) ? transform.position - control.FlightShift : transform.position;
+
         readonly AimConvergence _aimConvergence = new AimConvergence();
 
         /// <summary>
@@ -1051,7 +1054,18 @@ namespace MW2
                 var normal = (candidate == 10 ? from : hitPoint) - center * m;
                 first = new Mw2ShotHit { collider = part.HitCollider, point = hitPoint, distance = distance, normal = normal.normalized };
             }
+            if (best < float.MaxValue) Mw2Ground.LastNormal = first.normal;
             return best < float.MaxValue;
+        }
+
+        /// <summary><see cref="FirstHit"/> for casts the original does not make (autopilot, mod lasers): the shared normal
+        /// <see cref="Mw2Ground.LastNormal"/> stays as it was.</summary>
+        public bool Probe(Vector3 from, Vector3 direction, float range, out Mw2ShotHit first)
+        {
+            var normal = Mw2Ground.LastNormal;
+            bool hit = FirstHit(from, direction, range, out first);
+            Mw2Ground.LastNormal = normal;
+            return hit;
         }
 
         static bool OneSided(Collider collider)

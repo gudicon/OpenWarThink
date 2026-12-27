@@ -13,7 +13,11 @@ namespace MW2
         [HideInInspector] public BoxCollider AxisBox;
         [HideInInspector] public Renderer[] BoxSources;
         internal long CollisionOrder { get; private set; }
-        void OnEnable() { CollisionOrder = Formats.SceneCollisionOrder.Activate(); All.Insert(0, this); }
+        // Scratch of Mw2Ground.UnitHeight: the ray hit of the query with this stamp.
+        internal int QueryStamp; internal float QueryY; internal Vector3 QueryNormal;
+        Collider _collider;
+        internal Collider Shape => _collider != null ? _collider : _collider = GetComponent<Collider>();
+        void OnEnable() { if (All.Count == 0) Mw2Ground.LastNormal = Vector3.zero; CollisionOrder = Formats.SceneCollisionOrder.Activate(); All.Insert(0, this); }
         void OnDisable() => All.Remove(this);
         internal bool UsesNativeBox => (CollisionType == 0 || CollisionType == 1) && AxisBox != null;
 
