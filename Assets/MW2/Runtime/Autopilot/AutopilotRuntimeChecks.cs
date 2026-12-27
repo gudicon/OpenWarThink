@@ -99,6 +99,7 @@ namespace MW2.Autopilot
                 var enemy = Mw2MechCombat.All.First(u => u.Side == 1);
                 CheckWaitingPublicNavSearch(pilot.Combat);
                 CheckMapRoute(pilot.Controller);
+                CheckAvoidance(pilot.Controller);
                 var route = new AutopilotNavigation();
                 var routeSensor = new AutopilotSensors { Unit = enemy, Point = pilot.transform.position + Vector3.forward * 300f };
                 var routeStart = pilot.transform.position;
@@ -883,6 +884,56 @@ namespace MW2.Autopilot
                 finally { own.GamepieceType = type; }
             }
             finally { controller.transform.position = saved; wall.SetActive(false); Destroy(wall); Physics.SyncTransforms(); }
+        }
+
+        // AI_StateMove 0x10009cd7 -> AI_AvoidObstacles 0x100643e1: between two tests the controls stay as the last test left them;
+        // AI_AvoidPassable 0x10064806: a thrown part is no obstacle.
+        void CheckAvoidance(Mw2MechController player)
+        {
+            const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            System.Reflection.FieldInfo Of(object o, string name) => o.GetType().GetField(name, fields);
+            Mw2MechAI ai = null;
+            foreach (var c in Mw2MechCombat.All)
+                if (c != null && !c.Destroyed && c.TryGetComponent<Mw2MechAI>(out var a) && c.TryGetComponent<Mw2MechController>(out var b) &&
+                    !b.Fixed && b.MaxSpeedUnits > 0f) { ai = a; break; }
+            Check(ai != null, "A moving AI unit exists for the avoidance checks");
+            if (ai == null) return;
+            var body = ai.GetComponent<Mw2MechController>();
+            var names = new[] { "_avoidNextTest", "_avoidObstacle", "_avoidSide" };
+            var saved = names.Select(n => Of(body, n).GetValue(body)).ToArray();
+            object target = Of(ai, "_pilotTarget").GetValue(ai), turn = Of(ai, "_turnControl").GetValue(ai);
+            var state = ai.PilotState; float throttle = body.Throttle, wheel = body.Turn; bool reverse = body.Reverse; string status = ai.Status;
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                Of(ai, "_pilotTarget").SetValue(ai, AiTarget.ForNav(new Mw2MissionDirector.NavInfo
+                    { File = "avoid", Position = ai.transform.position + ai.transform.forward * 5000f, Radius = 100f }));
+                ai.PilotState = AiState.GoDirect; body.Reverse = false; body.Throttle = 0.25f;
+                Of(ai, "_turnControl").SetValue(ai, -819f);
+                Of(body, "_avoidNextTest").SetValue(body, int.MaxValue); Of(body, "_avoidSide").SetValue(body, 1);
+                Of(body, "_avoidObstacle").SetValue(body, wall.GetComponent<Collider>());
+                var move = typeof(Mw2MechAI).GetMethod("StateMovement", fields);
+                move.Invoke(ai, null);
+                Check(Mathf.Abs(body.Throttle - 0.25f) < 1e-5f && Mathf.Abs(body.Turn + 819f / 1024f) < 1e-5f,
+                    "Between two obstacle tests an AI unit keeps the avoidance throttle 1/256 and turn");
+                Of(body, "_avoidObstacle").SetValue(body, null);
+                move.Invoke(ai, null);
+                Check(body.Throttle > 0.4f, "Without a remembered obstacle the throttle follows the distance and the turn again");
+            }
+            finally
+            {
+                for (int i = 0; i < names.Length; i++) Of(body, names[i]).SetValue(body, saved[i]);
+                Of(ai, "_pilotTarget").SetValue(ai, target); Of(ai, "_turnControl").SetValue(ai, turn);
+                ai.PilotState = state; body.Throttle = throttle; body.Turn = wheel; body.Reverse = reverse; ai.Status = status;
+            }
+            var effects = Mw2Effects.Instance; var ignorable = typeof(Mw2MechController).GetMethod("Ignorable",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            var hit = new Mw2ShotHit { collider = wall.GetComponent<Collider>(), normal = Vector3.back };
+            Check(!(bool)ignorable.Invoke(null, new object[] { hit }), "A plain wall is an obstacle");
+            bool thrown = effects != null && effects.ThrowPart(wall.transform, null, 1f, Vector3.zero);
+            Check(thrown && (bool)ignorable.Invoke(null, new object[] { hit }), "A thrown part is no obstacle for the look-ahead");
+            if (thrown) effects.ReclaimUnitParts(new HashSet<Transform> { wall.transform });
+            wall.SetActive(false); Destroy(wall); Physics.SyncTransforms();
         }
 
         void CheckWaitingPublicNavSearch(Mw2MechCombat self)

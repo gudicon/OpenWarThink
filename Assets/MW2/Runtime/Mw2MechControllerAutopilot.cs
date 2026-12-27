@@ -28,7 +28,7 @@ namespace MW2
     /// -> +1, right -> -1) and remembers the object; the first clear segment ends the scan, and a clear first segment
     /// with a side set forgets the obstacle when the target bearing is within 1 degree, then tests the far shoulder
     /// (from radius - 1 to the side) on the opposite side. Walkable hits (FUN_10064806 0x10064806: a surface with
-    /// normal y >= 0.766) end the scan. A non-zero sum gives +0xc = -clamp(sum, 819.2) and the throttle: first segment
+    /// normal y >= 0.766, or a thrown part of a unit or building) end the scan. A non-zero sum gives +0xc = -clamp(sum, 819.2) and the throttle: first segment
     /// clear -> the player's ftol(saved) / the AI's 1/64, else 1/256 (type 6: no movement). Next test: player +10
     /// ticks, AI +90 with an obstacle, else +181.
     /// Approximation: the segment test is the port's two-way ray against colliders (FirstHit).
@@ -104,9 +104,10 @@ namespace MW2
             return len > 1e-4f && TryGetComponent<Mw2MechCombat>(out var combat) && combat.FirstHit(from, d / len, len, out hit);
         }
 
-        // FUN_10064806: walkable surface with a shallow normal.
+        // FUN_10064806: walkable surface with a shallow normal, or a thrown part (model flags & 0xf0 == 0x50).
         static bool Ignorable(Mw2ShotHit hit)
         {
+            if (Mw2Effects.Instance != null && Mw2Effects.Instance.IsThrownPart(hit.collider)) return true;
             var surface = hit.collider.GetComponentInParent<Mw2Surface>();
             return surface != null && surface.Walkable && hit.normal.y >= 0.766f;
         }

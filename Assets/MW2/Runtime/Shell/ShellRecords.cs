@@ -385,12 +385,16 @@ namespace MW2.Shell
         /// <summary>FUN_100462c2: up to a multiple of 100.</summary>
         public static int Ceil100(int x) => x % 100 == 0 ? x : x + 100 - x % 100;
 
-        /// <summary>FUN_1004839b 0x1004839b: a new ammunition bin id (type x 100 + 1.., up to 20) in the first free bin.</summary>
+        /// <summary>
+        /// FUN_1004839b 0x1004839b: a new ammunition bin id (type x 100 + 1.., up to 20) in the first free bin. After a match
+        /// the original goes on from the second bin, not the first (0x100483f0 sets 0, 0x100483c6 adds 1), so an id already in
+        /// the first bin can be given twice: the tons then share one id and leave the mech together (players' "sticky ammo").
+        /// </summary>
         public int AddAmmoBin(int v)
         {
             v = v - v % 100 + 1;
             for (int k = 0; k < 0x19; k++)
-                if (I32(0x28c + k * 4) == v) { v++; k = -1; }
+                if (I32(0x28c + k * 4) == v) { v++; k = 0; }
             if (v % 100 < 0x15)
                 for (int k = 0; k < 0x19; k++)
                     if (I32(0x28c + k * 4) == -1) { SetI32(0x28c + k * 4, v); return v; }
@@ -535,7 +539,7 @@ namespace MW2.Shell
 
         /// <summary>
         /// FUN_1004b147 0x1004b147: armour mass from the points present: ftol(points / 16 x 100), ferro-fibrous
-        /// / 19.2 (Inner Sphere) or / 17.92 (Clan), rounded to half tons (FUN_1004630c of twice the mass, halved).
+        /// / 19.2 (Clan) or / 17.92 (Inner Sphere), rounded to half tons (FUN_1004630c of twice the mass, halved).
         /// </summary>
         public void ArmorMass()
         {

@@ -444,6 +444,14 @@ namespace MW2
             return false;
         }
 
+        /// <summary>The collider belongs to a thrown part (model flags &amp; 0xf0 == 0x50) whose record is still alive.</summary>
+        public bool IsThrownPart(Collider collider)
+        {
+            if (collider == null) return false;
+            foreach (var p in _parts) if (p.Node != null && collider.transform.IsChildOf(p.Node)) return true;
+            return false;
+        }
+
         void UpdateParts(int dt)
         {
             for (int i = _parts.Count - 1; i >= 0; i--)

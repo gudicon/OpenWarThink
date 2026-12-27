@@ -203,7 +203,7 @@ namespace MW2
                         FlightLabel(new Rect(x, r.y + 160 * k, 200 * k, 22 * k), "CORE TEMP  " + _combat.Heat.ToString("0"), 12, tint);
                         if (controller != null)
                         {
-                            FlightLabel(new Rect(x, r.y + 191 * k, 200 * k, 22 * k), "WALK  " + (controller.WalkingMp * 10.74f).ToString("0") + " KM/H", 12, tint);
+                            FlightLabel(new Rect(x, r.y + 191 * k, 200 * k, 22 * k), "WALK  " + (controller.MaxSpeedUnits / 105.49f * 10.74f).ToString("0") + " KM/H", 12, tint);
                             FlightLabel(new Rect(x, r.y + 222 * k, 200 * k, 22 * k), controller.HudJetFuel >= 0 ? "JUMP JETS FITTED" : "JUMP JETS NOT FITTED", 11, tint);
                         }
                     }

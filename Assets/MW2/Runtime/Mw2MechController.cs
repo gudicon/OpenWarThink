@@ -17,7 +17,7 @@ namespace MW2
         /// </summary>
         [Tooltip("Gamepiece type 3: turret, SAM site or building; it aims and fires but never moves.")]
         public bool Fixed;
-        [Tooltip("Walking MP from the MEK resource (MEK[1]); max speed = MP * 10.74 km/h.")]
+        [Tooltip("Walking MP from the MEK resource (MEK[1]); max speed = MP * 10.74 km/h at standard gravity (divided by the planet's).")]
         public int WalkingMp = 3;
         [Tooltip("Jump MP from MEK[2]; zero means no jump jets.")]
         public int JumpMp;
@@ -119,7 +119,7 @@ namespace MW2
             _flightPitch = 0;
             var position = transform.position;
             float heading = transform.eulerAngles.y;
-            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp) { Gravity = PlanetGravity, JumpClimbDrag = PlanetJumpDrag, SlopeThreshold = PlanetSlopeThreshold,
+            _motion = new MechMotion(WalkingMp, (int)_clock, JumpMp, PlanetGravity) { JumpClimbDrag = PlanetJumpDrag, SlopeThreshold = PlanetSlopeThreshold,
                 X = position.x / PolyModel.UnitsToMeters, Y = position.y / PolyModel.UnitsToMeters,
                 Z = position.z / PolyModel.UnitsToMeters, Heading = heading };
             JumpFuel = _motion.JumpFuel;
@@ -170,8 +170,7 @@ namespace MW2
             }
             if (!TryGetComponent(out _animator)) _animator = gameObject.AddComponent<Mw2MechAnimator>();
             _animator.ExternalClock = true;
-            _motion = new MechMotion(WalkingMp, 0, JumpMp);
-            _motion.Gravity = PlanetGravity;
+            _motion = new MechMotion(WalkingMp, 0, JumpMp, PlanetGravity);
             _motion.JumpClimbDrag = PlanetJumpDrag;
             _motion.SlopeThreshold = PlanetSlopeThreshold;
             var p = transform.position;

@@ -14,7 +14,9 @@ Checked in the original program's code or data; items marked * were also seen in
 - **An SRM carrier or another short-range unit holds its fire** until you are inside its weapon's range (270 m for SRMs).
 - **A mech that lost a leg lies down and stops firing** when its body is tilted too far.
 - **BET2: the governor's car is destroyed within about 80–100 seconds** if you do not help it. *
-- **SIG4: the DropShip can get stuck** and never reach its landing point. *
+- **SIG3 and SIG4: the DropShip can get stuck** and never reach its landing point. In a ten-minute run of SIG3 the original's
+  ship circled far to the west, and the mission went on with the enemies at Nav Alpha destroyed. A player described it in
+  [2009](https://www.mech2.org/forum/viewtopic.php?t=826). The win code below helps. *
 - **GRA5 does not end** after the enemies are destroyed and the cache is inspected. A hidden mandatory order to protect the
   cache has no time limit, so it never counts as done. Leaving the mission or destroying the cache counts as a failure. *
   A player described the same in [1997](https://www.mech2.org/forum/viewtopic.php?t=293). The original's code wins it: hold
@@ -64,5 +66,6 @@ Checked in the original program's code or data; items marked * were also seen in
 
 ## Still open
 
-- **SIG3** uses the same DropShip route as SIG4 and may have the same problem; not yet compared with the original.
+- **SIG3 and SIG4**: one player of the original wrote that the DropShip in SIG3 did arrive on the third try. In the port it now
+  arrives in some runs: at 20 and 45 frames per second, but not at 15, 30, 60 or 90. What decides it in the original is not known.
 - Night and infrared colours late in IVA3 and IVA5 still need a comparison with the original.

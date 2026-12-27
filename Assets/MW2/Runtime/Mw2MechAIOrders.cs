@@ -205,15 +205,15 @@ namespace MW2
             float flat = new Vector2(to.x, to.z).magnitude / PolyModel.UnitsToMeters;
             float bearing = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg - transform.eulerAngles.y;
             bearing = Mathf.Repeat(bearing + 180f, 360f) - 180f;
-            float throttle;
-            if (s == AiState.Flee)
+            if (s == AiState.Flee) bearing = Mathf.Repeat(bearing + 360f, 360f) - 180f;     // +180
+            // 0x10009cd7: FUN_100643e1 runs first, on the controls of the last update. Between its tests it leaves them alone,
+            // so the unit keeps the avoidance throttle; +8 and +0xc are written only when nothing is in the way.
+            float turn = _turnControl, throttle = ThrottleControl;
+            if (!_controller.AiAvoid(bearing, ref turn, ref throttle))
             {
-                bearing = Mathf.Repeat(bearing + 360f, 360f) - 180f;     // +180
-                throttle = 0.015625f;
+                throttle = s == AiState.Flee ? 0.015625f : StateThrottle(flat, wanted);
+                turn = BearingTurn(bearing);
             }
-            else throttle = StateThrottle(flat, wanted);
-            float turn = _turnControl;
-            if (!_controller.AiAvoid(bearing, ref turn, ref throttle)) turn = BearingTurn(bearing);
             _turnControl = turn;
             _controller.Throttle = throttle * 64f;
             _controller.Turn = turn / 1024f;

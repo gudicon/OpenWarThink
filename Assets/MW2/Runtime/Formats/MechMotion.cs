@@ -54,7 +54,8 @@ namespace MW2.Formats
         const float FullThrottle = 1f / 64f;                // 0x3c800000 in the control code
         const float MpToSpeed = 105.49f;                    // _DAT_10087e10: walking MP -> max speed scale
         const float SpeedFootContactTicks = 90.5f;          // 0x42b50000, set while a foot is planted
-        public float Gravity = 0.0296f;                     // _DAT_10090148, set from PLNT at mission load
+        const float StandardGravity = 0.0296f;              // _DAT_10087228
+        public readonly float Gravity;                     // _DAT_10090148, set from PLNT at mission load
         /// <summary>_DAT_10099fe8: divisor of the climb damping, PLNT +0x20 when above zero (0x10070e92), else 100000.
         /// The climb speed tends to JumpClimbDrag / 3620 units per tick whatever the thrust.</summary>
         public float JumpClimbDrag = 100000f;
@@ -71,7 +72,10 @@ namespace MW2.Formats
         public readonly ApproachBlock Throttle = new ApproachBlock();  // [0x11..0x14]
         public readonly ApproachBlock Speed = new ApproachBlock();     // [0x9..0xc]
 
-        public float MaxSpeed;          // [0x36e] = walking MP * 105.49
+        /// <summary>[0x36e] (+0xdb8): Mech_LoadMek 0x1002f9e0 writes walking MP * 105.49, then Mech_InitMovement 0x100380d0
+        /// (0x1003853f) divides it by DAT_1009014c = planet gravity / 0.0296: every unit is faster on a light planet.</summary>
+        public float MaxSpeed;
+        readonly int _walkingMp;        // MEK[1]; the jet thrust uses it as it is (0x10030f3f, before the division)
         public float ThrottleScale = 1; // [0x379]
         public bool MascActive;           // DAT_100ad350; only the player's equipped mech can toggle it
 
@@ -115,9 +119,11 @@ namespace MW2.Formats
         public int HudSpeedKph => (int)(Math.Sqrt(VelX * VelX + VelY * VelY + VelZ * VelZ) * 63356f / 10002f * 1.5f)
                                   * (Speed.Current < 0 ? -1 : 1);
 
-        public MechMotion(int walkingMp, int now, int jumpMp = 0)
+        public MechMotion(int walkingMp, int now, int jumpMp = 0, float gravity = StandardGravity)
         {
-            MaxSpeed = walkingMp * MpToSpeed;
+            _walkingMp = walkingMp;
+            Gravity = gravity;
+            MaxSpeed = gravity > 0f ? walkingMp * MpToSpeed / (gravity / StandardGravity) : walkingMp * MpToSpeed;
             JumpMp = jumpMp;
             JumpFuel = jumpMp > 0 ? FullJumpFuel : 0;
             // Initial blocks, mercsw.dll 0x100380d0: 0.3 s for turning, 0.2 s for throttle and speed.
@@ -189,7 +195,7 @@ namespace MW2.Formats
             float targetZ = speed * (float)Math.Cos(h);     // +0xb8
             bool firingJets = JumpMp > 0 && JumpInput && JumpFuel > 0;
             GeneratedJumpHeat = firingJets ? JumpHeatPerTick * dt : 0f;
-            float thrust = MaxSpeed > 0 ? JumpThrustPerMp * JumpMp / (MaxSpeed / MpToSpeed) : 0f;
+            float thrust = _walkingMp > 0 ? JumpThrustPerMp * JumpMp / _walkingMp : 0f;
             float accelX = 0f, accelZ = 0f;
             // Gravity acts unless the mech stands (+0x78) without vertical motion.
             float accelY = VelY == 0f && !Airborne ? 0f : -Gravity;
